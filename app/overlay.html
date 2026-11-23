@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overlay ao vivo · Basket Farense</title>
+<!--
+  Overlay para transmissão (web widget do Larix, CameraFi, OBS).
+  Fundo transparente, escala com a largura (1rem = 16px a 1920 de largura).
+
+  Endereço:   /overlay.html
+  Parâmetros: ?fid=<fid do jogo>      escolhe o jogo pelo fid
+              ?equipa=<id ou nome>    escolhe o jogo por equipa (id ou parte do nome)
+              ?demo=1                 jogo simulado, para testar sem jogos
+              ?debug=1                mostra o estado da ligação no canto
+              ?api=<url>              outra origem para o /api/live
+
+  Lê /api/live de 4 em 4 segundos. Sem jogo em direto não mostra nada.
+-->
+<style>
+  :root {
+    --fundo: rgba(10, 11, 14, .93);
+    --fundo2: rgba(24, 26, 31, .93);
+    --texto: #fff;
+    --suave: #aeb4bf;
+    --nos: #ffffff;
+    --adv: #f2b705;
+    --ok: #3ddc84;
+    --alerta: #ff5a4f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: calc(100vw / 120); background: transparent; }
+  body {
+    background: transparent; overflow: hidden; pointer-events: none;
+    font-family: "Arial Narrow", "Helvetica Neue", Arial, system-ui, sans-serif;
+    font-weight: 800; color: var(--texto); font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  .vazio #bug, .vazio #toast, .vazio #lideres { opacity: 0; transform: translateY(1rem); }
+
+  /* ---------- marcador ---------- */
+  #bug {
+    position: fixed; left: 3rem; bottom: 3rem; width: 56rem;
+    transition: opacity .5s, transform .5s;
+  }
+  .linha {
+    display: grid; grid-template-columns: 1fr 4.6rem 7.4rem 4.6rem 1fr;
+    height: 4.4rem; background: var(--fundo); border-radius: .5rem .5rem 0 0; overflow: hidden;
+  }
+  .eq { display: flex; align-items: center; gap: .8rem; padding: 0 1.1rem; min-width: 0; position: relative; }
+  .eq.fora { flex-direction: row-reverse; text-align: right; }
+  .eq::before { content: ""; position: absolute; top: 0; bottom: 0; width: .35rem; background: var(--suave); }
+  .eq.casa::before { left: 0; }
+  .eq.fora::before { right: 0; }
+  .eq.nos::before { background: var(--nos); }
+  .eq.adv::before { background: var(--adv); }
+  .nome { font-size: 1.6rem; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pts {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 3rem; background: var(--fundo2);
+  }
+  .pts.sobe { animation: sobe .7s ease-out; }
+  @keyframes sobe { 0% { color: var(--ok); transform: scale(1.35); } 100% { color: #fff; transform: scale(1); } }
+  .tempo { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; line-height: 1.05; }
+  .per { font-size: 1.15rem; color: var(--adv); letter-spacing: .08em; }
+  .rel { font-size: 1.95rem; }
+
+  .faixa {
+    display: flex; align-items: center; gap: 1.6rem; height: 2rem; padding: 0 1.1rem;
+    background: var(--fundo2); border-radius: 0 0 .5rem .5rem; font-size: 1.1rem; color: var(--suave);
+    white-space: nowrap; overflow: hidden;
+  }
+  .faixa b { color: #fff; font-weight: 800; }
+  .faixa .parcial { display: flex; gap: 1rem; }
+  .faixa .espaco { flex: 1; }
+  #chips {
+    position: fixed; left: 59rem; bottom: 10.4rem; transform: translateX(-100%);
+    display: flex; flex-direction: column; align-items: flex-end; gap: .5rem;
+  }
+  .chip { background: var(--fundo); padding: .45rem 1rem; border-radius: .4rem; font-size: 1.25rem; text-transform: uppercase; white-space: nowrap; transition: opacity .4s; }
+  .chip:empty { display: none; }
+  .chip.racha { color: var(--ok); }
+  .chip.vant b { color: var(--adv); margin-left: .3rem; }
+  .vazio #chips { opacity: 0; }
+  .dots { display: inline-flex; gap: .22rem; margin-left: .2rem; vertical-align: middle; }
+  .dots i { width: .6rem; height: .6rem; border-radius: 50%; background: rgba(255,255,255,.22); }
+  .dots i.on { background: #fff; }
+  .dots.cheio i.on { background: var(--alerta); }
+  .grupo { display: inline-flex; align-items: center; gap: .4rem; }
+
+  /* ---------- evento ---------- */
+  #toast {
+    position: fixed; left: 3rem; bottom: 10.4rem; width: 40rem;
+    transition: opacity .35s, transform .35s;
+  }
+  .cartao {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .2rem 1.4rem;
+    padding: .9rem 1.4rem .9rem 1.5rem; background: var(--fundo); border-radius: .5rem;
+    border-left: .5rem solid var(--suave);
+    animation: entra .35s ease-out;
+  }
+  .cartao.nos { border-left-color: var(--nos); }
+  .cartao.adv { border-left-color: var(--adv); }
+  .cartao.sai { animation: sai .35s ease-in forwards; }
+  @keyframes entra { from { opacity: 0; transform: translateX(-3rem); } to { opacity: 1; transform: none; } }
+  @keyframes sai { to { opacity: 0; transform: translateX(-3rem); } }
+  .tipo { font-size: 2.3rem; text-transform: uppercase; line-height: 1; }
+  .cartao.pontos .tipo { color: var(--ok); }
+  .cartao.falta .tipo { color: var(--alerta); }
+  .cartao.tempo-pedido .tipo { color: var(--adv); }
+  .quem { grid-column: 1; font-size: 1.45rem; color: var(--suave); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .quem b { color: #fff; }
+  .marc { grid-column: 2; grid-row: 1 / span 2; font-size: 2.4rem; text-align: right; }
+  .marc small { display: block; font-size: 1rem; color: var(--suave); letter-spacing: .08em; }
+
+  /* ---------- líderes ---------- */
+  #lideres {
+    position: fixed; left: 3rem; top: 3rem; width: 34rem;
+    transition: opacity .5s, transform .5s; opacity: 0; transform: translateY(-1rem);
+  }
+  #lideres.ver { opacity: 1; transform: none; }
+  .vazio #lideres.ver { opacity: 0; }
+  #lideres .tit { background: #000; color: var(--adv); font-size: 1.2rem; letter-spacing: .1em; padding: .5rem 1.1rem; border-radius: .5rem .5rem 0 0; }
+  #lideres .lin { display: grid; grid-template-columns: 2.4rem 1fr auto; align-items: center; gap: .8rem; padding: .55rem 1.1rem; background: var(--fundo); font-size: 1.5rem; border-top: 1px solid rgba(255,255,255,.08); }
+  #lideres .lin:last-child { border-radius: 0 0 .5rem .5rem; }
+  #lideres .num { color: var(--suave); font-size: 1.2rem; }
+  #lideres .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+  #lideres .v { color: var(--ok); }
+  #lideres .sub { color: var(--suave); font-size: 1rem; margin-left: .4rem; }
+
+  #debug { position: fixed; right: 1rem; top: 1rem; background: rgba(0,0,0,.7); padding: .4rem .8rem; font: 600 1rem monospace; color: #9f9; display: none; }
+  .debug #debug { display: block; }
+</style>
+</head>
+<body class="vazio">
+
+<div id="lideres">
+  <div class="tit">MELHORES MARCADORES</div>
+  <div class="lin" id="ldA"><span class="num"></span><span class="nm"></span><span class="v"></span></div>
+  <div class="lin" id="ldB"><span class="num"></span><span class="nm"></span><span class="v"></span></div>
+</div>
+
+<div id="toast"></div>
+<div id="chips"><span class="chip racha" id="racha"></span><span class="chip vant" id="vant"></span></div>
+
+<div id="bug">
+  <div class="linha">
+    <div class="eq casa" id="eqC"><span class="nome"></span></div>
+    <div class="pts" id="ptsC">0</div>
+    <div class="tempo"><span class="per" id="per">P1</span><span class="rel" id="rel">10:00</span></div>
+    <div class="pts" id="ptsF">0</div>
+    <div class="eq fora" id="eqF"><span class="nome"></span></div>
+  </div>
+  <div class="faixa">
+    <span class="grupo">Faltas <span class="dots" id="dC"></span></span>
+    <span class="grupo" id="tmC"></span>
+    <span class="parcial" id="parc"></span>
+    <span class="espaco"></span>
+    <span class="grupo" id="tmF"></span>
+    <span class="grupo"><span class="dots" id="dF"></span> Faltas</span>
+  </div>
+</div>
+
+<div id="debug"></div>
+
+<script>
+'use strict';
+
+const Q = new URLSearchParams(location.search);
+const DEMO = Q.has('demo');
+const API = Q.get('api') || '/api/live';
+const POLL = DEMO ? 1500 : 4000;
+const RACHA_MIN = 6;          // pontos seguidos sem resposta para mostrar "racha"
+const FALTAS_ELIM = 5;        // 5.ª falta: jogador sai do jogo
+const FALTAS_PERIODO = 5;     // pontos do indicador de faltas por período
+const DUR_TOAST = 4500;
+const SEM_DADOS_MAX = 90000;  // ms sem resposta boa antes de esconder tudo
+const $ = (id) => document.getElementById(id);
+
+if (Q.has('debug')) document.body.classList.add('debug');
+
+// ------------------------------------------------------------- utilidades --
+// O tempo das ações é o que falta no período, em ms (600000 no início).
+// O relógio do jogo vem em ms ou em segundos, como em format.js da app.
+function relogio(v) {
+  if (v == null || v === '') return '';
+  const ms = v > 36000 ? v : v * 1000;
+  const s = Math.floor(Math.max(0, ms) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+const nomePeriodo = (p) => (p <= 4 ? `P${p}` : p === 5 ? 'PROL.' : `PROL. ${p - 4}`);
+
+function nomeCurto(n) {
+  const t = String(n || '').trim().split(/\s+/).filter(Boolean);
+  if (t.length < 2) return t[0] || '—';
+  return `${t[0][0]}. ${t[t.length - 1]}`;
+}
+
+function ordenar(accoes) {
+  return [...(accoes || [])].sort((a, b) => (a[0] - b[0]) || (b[1] - a[1])
+    || (a[11] != null && b[11] != null ? a[11] - b[11] : 0)
+    || String(a[9] || '').localeCompare(String(b[9] || '')));
+}
+
+const chaveAccao = (a) => [a[0], a[1], a[2], a[4], a[5], a[11] != null ? a[11] : a[9]].join('|');
+
+function ladoDe(j, a) {
+  if (String(a[8]) === String(j.casaFid)) return 'casa';
+  if (String(a[8]) === String(j.foraFid)) return 'fora';
+  return null;
+}
+
+const ehNos = (nome) => /farense/i.test(String(nome || ''));
+
+// ----------------------------------------------------------------- análise --
+// Uma só passagem pelas ações: marcador a cada ação, faltas, descontos e racha.
+function analisar(j) {
+  const ord = ordenar(j.accoes);
+  const res = {
+    ord,
+    porChave: new Map(),
+    faltasPer: { casa: 0, fora: 0 },
+    tm: { casa: 0, fora: 0 },
+    racha: null,
+  };
+  const marc = { casa: 0, fora: 0 };
+  const faltasJog = new Map();
+  let racha = { lado: null, pts: 0 };
+
+  for (const a of ord) {
+    const lado = ladoDe(j, a);
+    const [per, , fid, tipoAtor, code, sub, val, ok] = a;
+    const info = { marc: { ...marc }, nFaltas: 0 };
+
+    if (code === 'POINTS' && ok && lado) {
+      const v = val || (sub === 'FREE_THROW' ? 1 : sub === 'OUT_ARC' ? 3 : 2);
+      marc[lado] += v;
+      info.marc = { ...marc };
+      if (racha.lado === lado) racha.pts += v; else racha = { lado, pts: v };
+    } else if (code === 'FOUL' && lado && tipoAtor === 'PLAYER') {
+      if (fid) {
+        const n = (faltasJog.get(String(fid)) || 0) + 1;
+        faltasJog.set(String(fid), n);
+        info.nFaltas = n;
+      }
+      if (per === j.periodo) res.faltasPer[lado] += 1;
+    } else if (code === 'TIMEOUT' && lado) {
+      res.tm[lado] += 1;
+    }
+    res.porChave.set(chaveAccao(a), info);
+  }
+
+  if (racha.lado && racha.pts >= RACHA_MIN) res.racha = racha;
+  res.marcAcoes = marc;
+  return res;
+}
+
+// -------------------------------------------------------------- jogadores --
+function mapaJogadores(j) {
+  const m = new Map();
+  for (const lado of ['casa', 'fora']) {
+    for (const p of (j.jogadores && j.jogadores[lado]) || []) m.set(String(p.fid), { ...p, lado });
+  }
+  return m;
+}
+
+// --------------------------------------------------------------- marcador --
+const estado = {
+  fid: null,
+  vistas: new Set(),
+  primeiro: true,
+  ultimoPts: [null, null],
+  boasEm: 0,
+  fila: [],
+  aMostrar: false,
+};
+
+function pontos(el, valor) {
+  const novo = String(valor);
+  if (el.textContent !== novo) {
+    const havia = el.textContent !== '' && estado.ultimoPts[0] !== null;
+    el.textContent = novo;
+    if (havia) { el.classList.remove('sobe'); void el.offsetWidth; el.classList.add('sobe'); }
+  }
+}
+
+// Encolhe o nome até caber (mínimo 1.1rem); o resto fica com reticências.
+function ajustaNome(el) {
+  el.style.fontSize = '';
+  let tam = 1.6;
+  while (el.scrollWidth > el.clientWidth + 1 && tam > 1.1) {
+    tam -= 0.1;
+    el.style.fontSize = `${tam.toFixed(1)}rem`;
+  }
+}
+
+function pintaEquipas(j) {
+  const nosC = ehNos(j.casa);
+  const nosF = ehNos(j.fora);
+  const mod = (el, nos, outroNos) => {
+    el.classList.toggle('nos', nos);
+    el.classList.toggle('adv', !nos && outroNos);
+  };
+  mod($('eqC'), nosC, nosF);
+  mod($('eqF'), nosF, nosC);
+  for (const [id, nome] of [['eqC', j.casa], ['eqF', j.fora]]) {
+    const el = $(id).querySelector('.nome');
+    if (el.textContent !== (nome || '—')) { el.textContent = nome || '—'; ajustaNome(el); }
+  }
+}
+
+function pintaPontinhos(el, n) {
+  const total = FALTAS_PERIODO;
+  while (el.children.length < total) el.appendChild(document.createElement('i'));
+  [...el.children].forEach((c, i) => c.classList.toggle('on', i < n));
+  el.classList.toggle('cheio', n >= total);
+}
+
+function pintaTM(el, n) {
+  el.textContent = '';
+  if (!n) return;
+  const t = document.createElement('span');
+  t.textContent = 'T ';
+  const b = document.createElement('b');
+  b.textContent = n;
+  el.append(t, b);
+}
+
+function pintaFaixa(j, an) {
+  const parc = $('parc');
+  parc.textContent = '';
+  for (const [p, a, b] of j.parciais || []) {
+    const s = document.createElement('span');
+    s.append(`${nomePeriodo(p)} `);
+    const x = document.createElement('b');
+    x.textContent = `${a}-${b}`;
+    s.appendChild(x);
+    parc.appendChild(s);
+  }
+
+  const r = $('racha');
+  if (an.racha) {
+    const nome = an.racha.lado === 'casa' ? j.casa : j.fora;
+    r.textContent = `RACHA ${an.racha.pts}-0 · ${String(nome || '').toUpperCase()}`;
+  } else {
+    r.textContent = '';
+  }
+
+  const dif = (j.pontos[0] || 0) - (j.pontos[1] || 0);
+  const v = $('vant');
+  v.textContent = '';
+  if (dif !== 0) {
+    const nome = dif > 0 ? j.casa : j.fora;
+    v.append(`${String(nome || '').toUpperCase()} `);
+    const b = document.createElement('b');
+    b.textContent = `+${Math.abs(dif)}`;
+    v.appendChild(b);
+  }
+
+  pintaPontinhos($('dC'), an.faltasPer.casa);
+  pintaPontinhos($('dF'), an.faltasPer.fora);
+  pintaTM($('tmC'), an.tm.casa);
+  pintaTM($('tmF'), an.tm.fora);
+}
+
+// ------------------------------------------------------------------ eventos --
+function textoEvento(j, a, info, jogs) {
+  const [, , fid, tipoAtor, code, sub, val, ok] = a;
+  const lado = ladoDe(j, a);
+  if (!lado) return null;
+  const jog = fid ? jogs.get(String(fid)) : null;
+  const quem = jog ? `#${jog.num} ${nomeCurto(jog.nome)}` : (lado === 'casa' ? j.casa : j.fora);
+  const equipa = lado === 'casa' ? j.casa : j.fora;
+
+  if (code === 'POINTS') {
+    if (sub === 'FREE_THROW') {
+      if (!ok) return { cls: 'falta', tipo: 'Lance livre falhado', quem, lado, marc: null, menor: true };
+      return { cls: 'pontos', tipo: 'Lance livre', quem, lado, marc: info.marc, mais: '+1' };
+    }
+    if (!ok) return null;
+    const v = val || (sub === 'OUT_ARC' ? 3 : 2);
+    const tipo = sub === 'DUNK' ? 'Afundanço' : v === 3 ? 'Triplo' : `${v} pontos`;
+    return { cls: 'pontos', tipo, quem, lado, marc: info.marc, mais: `+${v}` };
+  }
+  if (code === 'FOUL' && tipoAtor === 'PLAYER') {
+    const n = info.nFaltas;
+    let tipo = 'Falta';
+    let extra = '';
+    if (n >= FALTAS_ELIM) { tipo = `${n}.ª falta · eliminado`; }
+    else if (n === FALTAS_ELIM - 1) { tipo = `${n}.ª falta`; extra = 'em risco'; }
+    else if (n > 0) extra = `${n}.ª falta`;
+    return { cls: 'falta', tipo, quem, lado, marc: null, mais: extra, menor: n < FALTAS_ELIM - 1 };
+  }
+  if (code === 'TIMEOUT') {
+    return { cls: 'tempo-pedido', tipo: 'Desconto de tempo', quem: equipa, lado, marc: null };
+  }
+  return null;
+}
+
+function novosEventos(j, an) {
+  const jogs = mapaJogadores(j);
+  const novos = [];
+  for (const a of an.ord) {
+    const k = chaveAccao(a);
+    if (estado.vistas.has(k)) continue;
+    estado.vistas.add(k);
+    if (estado.primeiro) continue;
+    const ev = textoEvento(j, a, an.porChave.get(k) || { marc: { casa: 0, fora: 0 }, nFaltas: 0 }, jogs);
+    if (ev) novos.push(ev);
+  }
+  estado.primeiro = false;
+
+  // Em rajada, fica o que interessa: pontos primeiro, os mais recentes no fim.
+  let lista = novos;
+  if (lista.length > 4) {
+    const fortes = lista.filter((e) => !e.menor);
+    lista = (fortes.length >= 4 ? fortes : lista).slice(-4);
+  }
+  estado.fila.push(...lista);
+  if (estado.fila.length > 6) estado.fila = estado.fila.slice(-6);
+  bombear(j);
+}
+
+function desenharCartao(j, ev) {
+  const c = document.createElement('div');
+  c.className = `cartao ${ev.cls} ${ev.lado && ehNos(ev.lado === 'casa' ? j.casa : j.fora) ? 'nos' : 'adv'}`;
+  const t = document.createElement('div');
+  t.className = 'tipo';
+  t.textContent = ev.tipo;
+  const q = document.createElement('div');
+  q.className = 'quem';
+  const b = document.createElement('b');
+  b.textContent = ev.quem;
+  q.appendChild(b);
+  if (ev.mais) q.append(` · ${ev.mais}`);
+  c.append(t, q);
+  if (ev.marc) {
+    const m = document.createElement('div');
+    m.className = 'marc';
+    m.textContent = `${ev.marc.casa}-${ev.marc.fora}`;
+    c.appendChild(m);
+  }
+  return c;
+}
+
+function bombear(j) {
+  if (estado.aMostrar || !estado.fila.length) return;
+  const ev = estado.fila.shift();
+  const caixa = $('toast');
+  const c = desenharCartao(j, ev);
+  caixa.textContent = '';
+  caixa.appendChild(c);
+  estado.aMostrar = true;
+  const dur = estado.fila.length ? 2600 : DUR_TOAST;
+  setTimeout(() => {
+    c.classList.add('sai');
+    setTimeout(() => {
+      if (c.parentNode === caixa) caixa.textContent = '';
+      estado.aMostrar = false;
+      bombear(estado.ultimoJogo || j);
+    }, 380);
+  }, dur);
+}
+
+// ------------------------------------------------------------------ líderes --
+function melhor(lista) {
+  let m = null;
+  for (const p of lista || []) if (!m || (p.pts || 0) > (m.pts || 0)) m = p;
+  return m && (m.pts || 0) > 0 ? m : null;
+}
+
+function mostrarLideres() {
+  const j = estado.ultimoJogo;
+  if (!j) return;
+  const a = melhor(j.jogadores && j.jogadores.casa);
+  const b = melhor(j.jogadores && j.jogadores.fora);
+  if (!a && !b) return;
+  const pinta = (id, p, equipa) => {
+    const l = $(id);
+    l.style.display = p ? '' : 'none';
+    if (!p) return;
+    l.children[0].textContent = `#${p.num}`;
+    l.children[1].textContent = nomeCurto(p.nome);
+    l.children[2].textContent = '';
+    l.children[2].append(`${p.pts} `);
+    const s = document.createElement('span');
+    s.className = 'sub';
+    s.textContent = 'PTS';
+    l.children[2].appendChild(s);
+  };
+  pinta('ldA', a, j.casa);
+  pinta('ldB', b, j.fora);
+  const box = $('lideres');
+  box.classList.add('ver');
+  setTimeout(() => box.classList.remove('ver'), 8000);
+}
+setInterval(mostrarLideres, 60000);
+
+// ------------------------------------------------------------------- jogo --
+function escolher(jogos) {
+  if (!jogos || !jogos.length) return null;
+  const fid = Q.get('fid');
+  if (fid) return jogos.find((j) => String(j.fid) === fid) || null;
+  const eq = (Q.get('equipa') || '').toLowerCase();
+  if (eq) {
+    return jogos.find((j) => {
+      const e = j.equipa || {};
+      return String(e.id || '').toLowerCase() === eq
+        || String(e.nome || '').toLowerCase().includes(eq)
+        || String(j.casa || '').toLowerCase().includes(eq)
+        || String(j.fora || '').toLowerCase().includes(eq);
+    }) || null;
+  }
+  return jogos.find((j) => ehNos(j.casa) || ehNos(j.fora)) || jogos[0];
+}
+
+function aplicar(j) {
+  if (estado.fid !== j.fid) {
+    estado.fid = j.fid;
+    estado.vistas = new Set();
+    estado.primeiro = true;
+    estado.fila = [];
+    estado.ultimoPts = [null, null];
+  }
+  estado.ultimoJogo = j;
+  const an = analisar(j);
+
+  pintaEquipas(j);
+  // A fonte é a verdade; se faltar o marcador, usa o das ações.
+  const pc = j.pontos && j.pontos[0] != null ? j.pontos[0] : an.marcAcoes.casa;
+  const pf = j.pontos && j.pontos[1] != null ? j.pontos[1] : an.marcAcoes.fora;
+  j.pontos = [pc, pf];
+  pontos($('ptsC'), pc);
+  pontos($('ptsF'), pf);
+  estado.ultimoPts = [pc, pf];
+
+  $('per').textContent = nomePeriodo(Number(j.periodo) || 1);
+  $('rel').textContent = relogio(j.relogio) || '--:--';
+
+  pintaFaixa(j, an);
+  novosEventos(j, an);
+  document.body.classList.remove('vazio');
+}
+
+function esconder() {
+  document.body.classList.add('vazio');
+  estado.fid = null;
+}
+
+// -------------------------------------------------------------------- demo --
+// Jogo simulado: o mesmo formato que o /api/live devolve.
+const demo = (() => {
+  const nomesC = ['Rui Costa', 'Tiago Mendes', 'Diogo Vieira', 'Pedro Silva', 'André Santos', 'João Pires', 'Miguel Rocha', 'Bruno Lopes'];
+  const nomesF = ['Carlos Ramos', 'Hugo Alves', 'Nuno Faria', 'Filipe Reis', 'Daniel Matos', 'Ricardo Cruz', 'Sérgio Neves', 'Paulo Dias'];
+  const mk = (arr, pre) => arr.map((n, i) => ({ fid: `${pre}${i}`, num: 4 + i * 2, nome: n, pts: 0 }));
+  let s;
+  const novo = () => ({ periodo: 1, ms: 600000, seq: 0, acc: [], casa: mk(nomesC, 'c'), fora: mk(nomesF, 'f'), parc: {}, passos: 0 });
+  s = novo();
+  const rnd = (n) => Math.floor(Math.random() * n);
+  const jog = (lado) => { const l = s[lado]; return l[Math.min(l.length - 1, Math.floor(Math.pow(Math.random(), 1.6) * l.length))]; };
+
+  function passo() {
+    s.passos += 1;
+    s.ms -= 7000 + rnd(15000);
+    if (s.ms <= 0) {
+      s.periodo += 1; s.ms = 600000;
+      if (s.periodo > 4) s = novo();
+    }
+    const lado = Math.random() < 0.52 ? 'casa' : 'fora';
+    const outro = lado === 'casa' ? 'fora' : 'casa';
+    const r = Math.random();
+    const ts = new Date().toISOString();
+    const push = (fid, code, sub, val, ok, eq) => {
+      s.seq += 1;
+      s.acc.push([s.periodo, Math.max(0, s.ms), fid, 'PLAYER', code, sub, val, ok, eq, ts, false, s.seq]);
+    };
+    const teamFid = (l) => (l === 'casa' ? 'C' : 'F');
+    if (r < 0.5) {
+      const p = jog(lado);
+      const tres = Math.random() < 0.28;
+      const v = tres ? 3 : 2;
+      p.pts += v;
+      push(p.fid, 'POINTS', tres ? 'OUT_ARC' : 'IN_ARC', v, true, teamFid(lado));
+    } else if (r < 0.64) {
+      const p = jog(lado);
+      const ok = Math.random() < 0.7;
+      if (ok) p.pts += 1;
+      push(p.fid, 'POINTS', 'FREE_THROW', 1, ok, teamFid(lado));
+    } else if (r < 0.86) {
+      const p = jog(outro);
+      push(p.fid, 'FOUL', 'PERSONAL', null, true, teamFid(outro));
+    } else if (r < 0.9) {
+      s.seq += 1;
+      s.acc.push([s.periodo, Math.max(0, s.ms), null, 'COACH', 'TIMEOUT', null, null, true, teamFid(lado), ts, false, s.seq]);
+    }
+  }
+
+  function estadoAtual() {
+    const pontosPer = {};
+    let c = 0; let f = 0;
+    for (const a of s.acc) {
+      if (a[4] === 'POINTS' && a[7]) {
+        const k = a[0];
+        pontosPer[k] = pontosPer[k] || [0, 0];
+        if (a[8] === 'C') { pontosPer[k][0] += a[6]; c += a[6]; } else { pontosPer[k][1] += a[6]; f += a[6]; }
+      }
+    }
+    const parciais = Object.keys(pontosPer).map(Number).sort((x, y) => x - y).map((k) => [k, ...pontosPer[k]]);
+    return {
+      fid: 'demo', status: 'LIVE', periodo: s.periodo, relogio: s.ms,
+      casa: 'SC Farense A', fora: 'Imortal CCAM Albufeira',
+      casaFid: 'C', foraFid: 'F', pontos: [c, f], parciais,
+      jogadores: { casa: s.casa.map((p) => ({ ...p })), fora: s.fora.map((p) => ({ ...p })) },
+      accoes: s.acc.map((a) => [...a]),
+      equipa: { id: 'demo', nome: 'Demo' },
+    };
+  }
+
+  return { passo, jogo: estadoAtual };
+})();
+
+// -------------------------------------------------------------------- ciclo --
+async function obter() {
+  if (DEMO) { demo.passo(); return { atualizado: 'demo', jogos: [demo.jogo()], erro: null }; }
+  const r = await fetch(API, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+function nota(txt) { $('debug').textContent = txt; }
+
+async function ciclo() {
+  try {
+    const d = await obter();
+    const j = escolher(d.jogos);
+    if (j) {
+      estado.boasEm = Date.now();
+      aplicar(j);
+      nota(`ok · ${d.jogos.length} jogo(s) · ${j.casa} ${j.pontos[0]}-${j.pontos[1]} ${j.fora}${d.erro ? ' · ' + d.erro : ''}`);
+    } else {
+      // Lista vazia: jogo ainda não começou, já acabou, ou não é o escolhido.
+      estado.boasEm = Date.now();
+      esconder();
+      nota(`sem jogo em direto${d.erro ? ' · ' + d.erro : ''}`);
+    }
+  } catch (e) {
+    // Falha de rede: mantém o último estado durante um tempo, depois esconde.
+    if (Date.now() - estado.boasEm > SEM_DADOS_MAX) esconder();
+    nota(`erro: ${e.message}`);
+  } finally {
+    setTimeout(ciclo, POLL);
+  }
+}
+
+ciclo();
+</script>
+</body>
+</html>

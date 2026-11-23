@@ -227,6 +227,34 @@ hora local (não converter fusos).
 
 ---
 
+## Overlay para transmissão
+
+Página para pôr por cima da câmara numa transmissão em direto (web widget do
+Larix Broadcaster, CameraFi, OBS). Fundo transparente; mostra marcador, relógio,
+período, parciais, faltas por período, descontos de tempo, o último evento,
+rachas de pontos, vantagem e melhores marcadores. Lê `/api/live` de 4 em 4
+segundos e não depende de mais nada.
+
+Endereço: <https://basket-farense.netlify.app/overlay.html>
+
+| Parâmetro | Efeito |
+|---|---|
+| `?fid=<fid>` | escolhe o jogo pelo `fid` |
+| `?equipa=<escalão>` | escolhe o jogo pelo `id` do escalão (ex.: `seniores-m`, `sub16-m`) ou pelo nome de uma das equipas |
+| `?demo=1` | jogo simulado, para testar sem jogos |
+| `?debug=1` | mostra o estado da ligação no canto |
+| `?api=<url>` | outra origem para o `/api/live` |
+
+Exemplo para um jogo: `overlay.html?equipa=sub16-m`. Sem `?fid` nem `?equipa`,
+escolhe o jogo do Farense (ou o primeiro em direto).
+
+**Só aparece com um jogo em direto registado na InGame.** Sem jogo em direto a
+página fica invisível (com `?debug=1` diz "sem jogo em direto"). Testa antes com
+`?demo=1`. A página não fica na cache do CDN (`Cache-Control: no-cache` no
+`netlify.toml`), por isso o endereço pode ficar guardado no telemóvel.
+
+---
+
 ## Publicação
 
 - Repositório: <https://github.com/DrNOFX97/basket-farense>

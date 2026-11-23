@@ -54,6 +54,13 @@
   [headers.values]
     Cache-Control = "no-cache"
 
+# O endereço do overlay fica guardado no telemóvel (Larix/CameraFi): uma
+# correção ao ficheiro tem de chegar sem esperar pela cache do CDN.
+[[headers]]
+  for = "/overlay.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
 [[headers]]
   for = "/*"
   [headers.values]

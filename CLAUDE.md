@@ -31,6 +31,8 @@ Two independent halves joined by `data/farense.json`:
 
 **Deploy and data refresh:** `.github/workflows/atualizar-dados.yml` runs every 20 min, rebuilds `data/farense.json` and deploys to Netlify only when the data changed, committing as the bot. Pull (`git pull --rebase`) before pushing, and on a conflict in `data/farense.json` keep the remote copy. Pushing alone does not deploy. The GitHub cron is unreliable (hours between runs), so `netlify/functions/vigia.mjs` (Netlify scheduled function, every 5 min) watches the agenda and dispatches the workflow with `publicar=se-mudou` when a game goes to CLOSED, and again 45 min later (needs `GITHUB_DISPATCH_TOKEN` in the Netlify env: fine-grained token, this repo only, Actions: write).
 
+**Broadcast overlay:** `app/overlay.html` is a standalone page (no shared JS/CSS) that depends only on `/api/live`; if the `/api/live` format changes (`live.py` / `netlify/functions/live.mjs`), the overlay must be revised. Test it with `?demo=1`.
+
 **Read-only API (`/api/v1/`):** `build-static.mjs` emits per-team JSON; `netlify/functions/api.mjs` guards it with keys (SHA-256 hashes in Netlify Blobs store `chaves`, or fixed keys in `API_KEYS`). The "API" menu view (`app/js/views/api.js`) creates/revokes keys, which does not work under `serve.py` (no Blobs).
 
 ## Gotchas
