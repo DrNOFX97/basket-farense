@@ -109,6 +109,9 @@ class Estado:
                 st, d = self.c.gql(Q_SCHED, {'projectKey': t['projectKey'],
                                              'competitionFid': t['compFid'],
                                              'teamFid': t['teamFid']})
+                if st != 200:
+                    self.ultimo_erro = f'{t["nome"]}: HTTP {st}'
+                    continue
                 for m in (d.get('data') or {}).get('teamMatch') or []:
                     sched[m['fid']] = {'m': m, 'eq': t}
             except Exception as e:  # rede, token, o que for
@@ -134,6 +137,8 @@ class Estado:
             return None
         t = e['eq']
         st, d = self.c.gql(Q_MATCH, {'projectKey': t['projectKey'], 'fid': fid})
+        if st != 200:
+            raise RuntimeError(f'HTTP {st}')
         if d.get('errors'):
             self.ultimo_erro = d['errors'][0].get('message')
         m = ((d.get('data') or {}).get('matchBy') or [None])[0]
