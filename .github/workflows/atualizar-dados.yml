@@ -46,12 +46,24 @@ jobs:
       - name: Guardar dados anteriores
         run: cp data/farense.json "$RUNNER_TEMP/antes.json"
 
-      - name: Gerar dados
+      # Fonte principal: API NBN23. Quando esta em baixo (502), build_data.py
+      # sai com erro mas NAO escreve nada, e o job continua para a reserva FPB
+      # em vez de falhar por completo.
+      - name: Gerar dados (NBN23)
+        id: gerar
         if: github.event.inputs.gerar != 'nao'
+        continue-on-error: true
         env:
           SWISH_EMAIL: ${{ secrets.SWISH_EMAIL }}
           SWISH_PASSWORD: ${{ secrets.SWISH_PASSWORD }}
         run: python3 build_data.py
+
+      # Reserva: quando a NBN23 falhou, preenche os resultados e parciais a
+      # partir do site da FPB (sem estatisticas por jogador nem play-by-play).
+      - name: Reserva FPB (quando a NBN23 falha)
+        if: github.event.inputs.gerar != 'nao' && steps.gerar.outcome == 'failure'
+        continue-on-error: true
+        run: python3 fpb_fallback.py
 
       - name: Verificar alterações
         id: mudou
@@ -61,6 +73,7 @@ jobs:
           def ler(p):
               d = json.load(open(p, encoding='utf-8'))
               d.pop('gerado', None)
+              d.pop('atualizadoFPB', None)
               return d
           antes = ler(os.environ['RUNNER_TEMP'] + '/antes.json')
           depois = ler('data/farense.json')
