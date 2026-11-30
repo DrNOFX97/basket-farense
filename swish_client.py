@@ -21,10 +21,22 @@ Uso:
 
 import json
 import os
+import random
 import sys
 import time
 import urllib.error
 import urllib.request
+
+# A API é instável, não está sempre morta: o servidor deles tem réplicas
+# de origem com saúde diferente atrás do mesmo balanceador, e um 502
+# significa só que a ligação nova calhou numa réplica doente. A app oficial
+# aguenta-se porque mantém ligações já abertas a réplicas saudáveis; o nosso
+# cliente abre uma ligação nova a cada pedido, por isso repete, com a mesma
+# política da app (Apollo RetryLink: até 5 tentativas, 300-3000 ms, jitter).
+GATEWAY_RETRY_STATUS = {502, 503, 504}
+GATEWAY_RETRY_MAX = 5
+GATEWAY_RETRY_DELAY_MIN = 0.3
+GATEWAY_RETRY_DELAY_MAX = 3.0
 
 FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA'
 GRAPHQL_URL = 'https://internal.nbn23.app/graphql'
@@ -65,6 +77,22 @@ def _post(url, body, headers=None, timeout=60, tentativas=4):
             if n == tentativas - 1:
                 raise
             time.sleep(3 * (n + 1))
+
+
+def _post_com_retry_gateway(url, body, headers=None, timeout=60):
+    """Como _post, mas também repete em 502/503/504 (balanceador sem
+    réplica de origem saudável nessa tentativa), com atraso crescente e
+    jitter — a mesma política que a app oficial usa (Apollo RetryLink)."""
+    st, d = _post(url, body, headers, timeout=timeout)
+    tentativa = 1
+    while st in GATEWAY_RETRY_STATUS and tentativa < GATEWAY_RETRY_MAX:
+        atraso = min(GATEWAY_RETRY_DELAY_MAX,
+                     GATEWAY_RETRY_DELAY_MIN * (2 ** (tentativa - 1)))
+        atraso *= 0.5 + random.random()  # jitter
+        time.sleep(atraso)
+        st, d = _post(url, body, headers, timeout=timeout)
+        tentativa += 1
+    return st, d
 
 
 def _enviar(req, timeout):
@@ -170,11 +198,11 @@ class Swish:
             'x-package-name': PKG,
             'x-package-version': VERSION,
         }
-        st, d = _post(GRAPHQL_URL, body, headers)
+        st, d = _post_com_retry_gateway(GRAPHQL_URL, body, headers)
         if st == 401:
             self.refresh()
             headers['Authorization'] = 'Bearer ' + self.id_token
-            st, d = _post(GRAPHQL_URL, body, headers)
+            st, d = _post_com_retry_gateway(GRAPHQL_URL, body, headers)
         return st, d
 
 
