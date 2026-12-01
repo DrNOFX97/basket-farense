@@ -56,10 +56,32 @@ STAND_M = metrics(base_type(next(f for f in TYPES['Standing']['fields']
                                  if f['name'] == 'stats')['type']))
 
 # ------------------------------------------------------------------ cache ----
+# Validade da cache. Agenda, classificacao, estatisticas e plantel mudam
+# durante os jogos (e `jogado` sai da agenda), por isso so valem MIN_CACHE
+# minutos; um jogo so fica em cache para sempre depois de CLOSED.
+MIN_CACHE = 5
+
+
+def _cache_valida(path, definitivo):
+    if not os.path.exists(path):
+        return False
+    if definitivo:
+        return True
+    return (time.time() - os.path.getmtime(path)) < MIN_CACHE * 60
+
+
+def _jogo_fechado(d):
+    m = ((d.get('data') or {}).get('matchBy') or [None])[0]
+    return bool(m) and m.get('status') == 'CLOSED'
+
+
 def gql(key, query, variables=None):
     path = os.path.join(CACHE, key + '.json')
-    if os.path.exists(path) and not SEM_CACHE:
-        return json.load(open(path, encoding='utf-8'))
+    if not SEM_CACHE and _cache_valida(path, key.startswith('match_v2_')):
+        d = json.load(open(path, encoding='utf-8'))
+        # Jogo em cache ainda nao fechado (gravado a meio): volta a pedir.
+        if not key.startswith('match_v2_') or _jogo_fechado(d):
+            return d
     d, motivo = {}, ''
     for _ in range(3):
         st, d = c.gql(query, variables)
@@ -79,7 +101,8 @@ def gql(key, query, variables=None):
             raise SystemExit(f'ERRO: API NBN23 indisponivel ({motivo}) em {key}; '
                              'dados anteriores mantidos.')
         return d  # erro de GraphQL: nao fica em cache
-    json.dump(d, open(path, 'w', encoding='utf-8'), ensure_ascii=False)
+    if not key.startswith('match_v2_') or _jogo_fechado(d):
+        json.dump(d, open(path, 'w', encoding='utf-8'), ensure_ascii=False)
     return d
 
 
