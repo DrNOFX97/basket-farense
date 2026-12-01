@@ -20,7 +20,19 @@ const FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA';
 const AUTH_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_KEY}`;
 const GRAPHQL = 'https://internal.nbn23.app/graphql';
 const PKG = 'com.nbn23.fansapp';
-const VER = '2.10.0';
+const VER = '2.16.0';
+const DEVICE_ID = crypto.randomUUID();
+
+// O gateway devolve 502 quando o pedido não leva os headers da app, sobretudo
+// o User-Agent "com.nbn23.fansapp/<versão> (uid=<uid>)" (ver swish_client.py).
+function uidDoToken(tk) {
+  try {
+    return JSON.parse(Buffer.from(tk.split('.')[1], 'base64url').toString()).user_id || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+const GATEWAY_TENTATIVAS = 4;
 
 // A API usa 'N/A' quando o jogador não tem fotografia.
 const limparFoto = (v) => {
@@ -114,17 +126,30 @@ async function idToken() {
 async function gql(query, variables, tentativa = 0) {
   const tk = await idToken();
 
-  const r = await fetch(GRAPHQL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${tk}`,
-      'x-package-name': PKG,
-      'x-package-version': VER,
-    },
-    body: JSON.stringify({ query, variables }),
-    signal: AbortSignal.timeout(TIMEOUT),
-  });
+  // Como no swish_client.py: um 502/503/504 é só uma ligação que calhou numa
+  // réplica doente do balanceador; repetir costuma bastar.
+  let r;
+  for (let n = 0; n < GATEWAY_TENTATIVAS; n++) {
+    r = await fetch(GRAPHQL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tk}`,
+        'User-Agent': `${PKG}/${VER} (uid=${uidDoToken(tk)})`,
+        Accept: '*/*',
+        'x-package-name': PKG,
+        'x-package-version': VER,
+        'x-device-id': DEVICE_ID,
+        'x-user-premium': 'false',
+        'apollographql-client-name': PKG,
+        'apollographql-client-version': VER,
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    if (![502, 503, 504].includes(r.status) || n === GATEWAY_TENTATIVAS - 1) break;
+    await new Promise((res) => setTimeout(res, 150 * (n + 1) * (0.5 + Math.random())));
+  }
 
   if (r.status === 401 && tentativa === 0) {
     token = { valor: null, exp: 0 };
