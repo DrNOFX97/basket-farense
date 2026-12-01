@@ -100,6 +100,16 @@ export function futuros(t) {
   return t.jogos.filter((j) => !j.jogado);
 }
 
+// Jogo de um dia anterior que continua sem resultado na fonte. Não é "por
+// jogar": mostra-se como "Sem resultado" para não parecer que ainda vai
+// acontecer. Jogos de hoje ficam de fora para não colidir com o direto.
+export function semResultado(j) {
+  if (!j || j.jogado || !j.data) return false;
+  const d = new Date();
+  const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return String(j.data).slice(0, 10) < hoje;
+}
+
 // Próximo jogo: por jogar e com data de hoje em diante. A data vem da fonte
 // como texto local (sem fusos), por isso compara-se o dia como texto. Jogos
 // por jogar com data já passada (adiados ou erros da fonte) não contam.

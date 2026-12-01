@@ -16,9 +16,12 @@ const FILTROS = [
 function linha(j, mapaL) {
   const adv = j.emCasa ? j.fora : j.casa;
   const advFid = j.emCasa ? j.foraFid : j.casaFid;
+  const sem = D.semResultado(j);
   const marcador = j.jogado
     ? `${j.meus}<span class="dash">–</span>${j.adv}`
-    : `<span class="mut">${F.hora(j.data) || '—'}</span>`;
+    : sem
+      ? '<span class="mut">Sem resultado</span>'
+      : `<span class="mut">${F.hora(j.data) || '—'}</span>`;
   return `<button class="mrow" data-jogo="${esc(j.fid)}" type="button">
     <div class="mdate"><b>${F.dia(j.data)}</b>${F.mes(j.data)}</div>
     <div class="mopp">
@@ -26,7 +29,7 @@ function linha(j, mapaL) {
       <span>${j.emCasa ? 'Casa' : 'Fora'}${j.jornada ? ' · ' + esc(j.jornada) : ''}</span>
     </div>
     <div class="mscore ${j.jogado ? '' : 'dim'}">${marcador}</div>
-    ${j.jogado ? pill(j.resultado) : '<span class="pill pill-n">·</span>'}
+    ${j.jogado ? pill(j.resultado) : sem ? '<span class="pill pill-n">—</span>' : '<span class="pill pill-n">·</span>'}
   </button>`;
 }
 
@@ -35,7 +38,7 @@ function lista(t) {
   if (filtro === 'casa') jogos = jogos.filter((j) => j.emCasa);
   else if (filtro === 'fora') jogos = jogos.filter((j) => !j.emCasa);
   else if (filtro === 'realizados') jogos = jogos.filter((j) => j.jogado);
-  else if (filtro === 'futuros') jogos = jogos.filter((j) => !j.jogado);
+  else if (filtro === 'futuros') jogos = jogos.filter((j) => !j.jogado && !D.semResultado(j));
 
   if (!jogos.length) return vazio('Sem jogos neste filtro', 'Experimenta outro filtro.');
 
@@ -62,7 +65,7 @@ export default {
       if (f === 'casa') return t.jogos.filter((j) => j.emCasa).length;
       if (f === 'fora') return t.jogos.filter((j) => !j.emCasa).length;
       if (f === 'realizados') return t.jogos.filter((j) => j.jogado).length;
-      if (f === 'futuros') return t.jogos.filter((j) => !j.jogado).length;
+      if (f === 'futuros') return t.jogos.filter((j) => !j.jogado && !D.semResultado(j)).length;
       return t.jogos.length;
     };
 

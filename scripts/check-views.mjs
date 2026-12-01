@@ -84,6 +84,40 @@ for (const ep of dados.epocas) {
   }
 }
 
+// Jogo de um dia anterior sem resultado não pode aparecer como "Por jogar".
+const epTeste = dados.epocas[0];
+const tTeste = epTeste.equipas[0];
+const jogoAntigo = {
+  ...tTeste.jogos[0],
+  fid: 'teste-sem-resultado',
+  jogado: false,
+  data: '2020-01-01T15:00:00.000Z',
+  meus: null,
+  adv: null,
+  resultado: null,
+  estado: 'CLOSED',
+};
+const htmlAntigo = jogos.render({ ...tTeste, id: 'teste-sem-resultado', jogos: [jogoAntigo] }, {
+  epoca: epTeste.id, equipa: 'teste-sem-resultado', vista: 'jogos', param: null,
+});
+verificar('jogos jogo antigo sem resultado', htmlAntigo);
+contem('jogos jogo antigo sem resultado', htmlAntigo, 'Sem resultado');
+testes += 1;
+if (!Dd.semResultado(jogoAntigo)) {
+  falhas += 1;
+  console.error('  FALHA semResultado: jogo antigo devia ser sem resultado');
+}
+testes += 1;
+if (Dd.semResultado({ ...jogoAntigo, data: '2099-01-01T15:00:00.000Z' })) {
+  falhas += 1;
+  console.error('  FALHA semResultado: jogo futuro não devia ser sem resultado');
+}
+testes += 1;
+if (Dd.semResultado({ ...jogoAntigo, jogado: true })) {
+  falhas += 1;
+  console.error('  FALHA semResultado: jogo realizado não devia ser sem resultado');
+}
+
 // Ao vivo: não há jogo a decorrer em teste, por isso simula-se um a partir de
 // cada jogo real, cortado a meio do 3.º período.
 const { desenhar: desenharLive } = await view('aovivo.js');
