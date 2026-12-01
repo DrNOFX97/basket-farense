@@ -2,7 +2,7 @@
 """
 swish_client.py — cliente para a API do SWISH by NBN23.
 
-Fluxo recuperado por engenharia reversa do APK 2.10.0 (com.nbn23.fansapp):
+Fluxo recuperado por engenharia reversa do APK 2.16.0 (com.nbn23.fansapp):
   BuildConfig.FIREBASE_ANDROID_WEBCLIENTID / API key  -> Firebase Auth (email+password)
   idToken do Firebase                                 -> Authorization: Bearer <idToken>
   BuildConfig.GRAPHQL_URL                             -> https://internal.nbn23.app/graphql
@@ -19,6 +19,7 @@ Uso:
   python3 swish_client.py q-file gql/query_GetHomeData.graphql
 """
 
+import base64
 import json
 import os
 import random
@@ -26,13 +27,13 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
-# A API é instável, não está sempre morta: o servidor deles tem réplicas
-# de origem com saúde diferente atrás do mesmo balanceador, e um 502
-# significa só que a ligação nova calhou numa réplica doente. A app oficial
-# aguenta-se porque mantém ligações já abertas a réplicas saudáveis; o nosso
-# cliente abre uma ligação nova a cada pedido, por isso repete, com a mesma
-# política da app (Apollo RetryLink: até 5 tentativas, 300-3000 ms, jitter).
+# O gateway da API devolve 502 HTML quando o pedido não leva os headers da
+# app, sobretudo o User-Agent. A app oficial envia sempre
+# "com.nbn23.fansapp/<versão> (uid=<uid>)" e o mesmo x-package-version.
+# Mantemos retry para 502/503/504 transitórios, com a política da app
+# (Apollo RetryLink: até 5 tentativas, 300-3000 ms, jitter).
 GATEWAY_RETRY_STATUS = {502, 503, 504}
 GATEWAY_RETRY_MAX = 5
 GATEWAY_RETRY_DELAY_MIN = 0.3
@@ -41,7 +42,7 @@ GATEWAY_RETRY_DELAY_MAX = 3.0
 FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA'
 GRAPHQL_URL = 'https://internal.nbn23.app/graphql'
 PKG = 'com.nbn23.fansapp'
-VERSION = '2.10.0'
+VERSION = '2.16.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -56,6 +57,34 @@ def _cache_dir():
     except OSError:
         pass
     return pasta
+
+
+def _device_id():
+    path = os.path.join(_cache_dir(), 'device_id')
+    try:
+        with open(path, encoding='utf-8') as f:
+            value = f.read().strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    value = str(uuid.uuid4())
+    try:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(value)
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return value
+
+
+def _uid_from_token(token):
+    try:
+        payload = token.split('.')[1]
+        payload += '=' * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload)).get('user_id') or 'unknown'
+    except Exception:
+        return 'unknown'
 
 
 TOKEN_CACHE = os.path.join(_cache_dir(), 'token.json')
@@ -80,9 +109,9 @@ def _post(url, body, headers=None, timeout=60, tentativas=4):
 
 
 def _post_com_retry_gateway(url, body, headers=None, timeout=60):
-    """Como _post, mas também repete em 502/503/504 (balanceador sem
-    réplica de origem saudável nessa tentativa), com atraso crescente e
-    jitter — a mesma política que a app oficial usa (Apollo RetryLink)."""
+    """Como _post, mas também repete em 502/503/504 transitórios, com
+    atraso crescente e jitter, a mesma política que a app oficial usa
+    (Apollo RetryLink)."""
     st, d = _post(url, body, headers, timeout=timeout)
     tentativa = 1
     while st in GATEWAY_RETRY_STATUS and tentativa < GATEWAY_RETRY_MAX:
@@ -140,6 +169,7 @@ class Swish:
     def __init__(self):
         self.id_token = None
         self.refresh_token = None
+        self.device_id = _device_id()
         self._load_token()
 
     # -- token cache ---------------------------------------------------
@@ -187,21 +217,30 @@ class Swish:
         self._save_token()
 
     # -- graphql -------------------------------------------------------
+    def _headers(self):
+        return {
+            'Authorization': 'Bearer ' + self.id_token,
+            'User-Agent': f'{PKG}/{VERSION} (uid={_uid_from_token(self.id_token)})',
+            'Accept': '*/*',
+            'x-package-name': PKG,
+            'x-package-version': VERSION,
+            'x-device-id': self.device_id,
+            'x-user-premium': 'false',
+            'apollographql-client-name': PKG,
+            'apollographql-client-version': VERSION,
+        }
+
     def gql(self, query, variables=None):
         if not self.id_token:
             self.login()
         body = {'query': query}
         if variables:
             body['variables'] = variables
-        headers = {
-            'Authorization': 'Bearer ' + self.id_token,
-            'x-package-name': PKG,
-            'x-package-version': VERSION,
-        }
+        headers = self._headers()
         st, d = _post_com_retry_gateway(GRAPHQL_URL, body, headers)
         if st == 401:
             self.refresh()
-            headers['Authorization'] = 'Bearer ' + self.id_token
+            headers = self._headers()
             st, d = _post_com_retry_gateway(GRAPHQL_URL, body, headers)
         return st, d
 
