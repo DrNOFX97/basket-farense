@@ -14,13 +14,15 @@
  *
  * As credenciais vêm das variáveis de ambiente SWISH_EMAIL e SWISH_PASSWORD.
  */
+import { randomUUID } from 'node:crypto';
 import EQUIPAS from '../lib/equipas.mjs';
 
 const FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA';
 const AUTH_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_KEY}`;
 const GRAPHQL = 'https://internal.nbn23.app/graphql';
 const PKG = 'com.nbn23.fansapp';
-const VER = '2.10.0';
+const VER = '2.16.0';
+const DEVICE_ID = randomUUID();
 
 // A API usa 'N/A' quando o jogador não tem fotografia.
 const limparFoto = (v) => {
@@ -111,6 +113,15 @@ async function idToken() {
   return token.valor;
 }
 
+function uidDoToken(tk) {
+  try {
+    const payload = JSON.parse(Buffer.from(tk.split('.')[1], 'base64url').toString('utf8'));
+    return payload.user_id || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 async function gql(query, variables, tentativa = 0) {
   const tk = await idToken();
 
@@ -119,8 +130,14 @@ async function gql(query, variables, tentativa = 0) {
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${tk}`,
+      'User-Agent': `${PKG}/${VER} (uid=${uidDoToken(tk)})`,
+      Accept: '*/*',
       'x-package-name': PKG,
       'x-package-version': VER,
+      'x-device-id': DEVICE_ID,
+      'x-user-premium': 'false',
+      'apollographql-client-name': PKG,
+      'apollographql-client-version': VER,
     },
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(TIMEOUT),
