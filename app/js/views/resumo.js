@@ -32,6 +32,36 @@ function cartaoProximo(t, j, mapaL) {
     </div>`);
 }
 
+function hrefVivo(t, ctx) {
+  const epoca = ctx && ctx.epoca;
+  return epoca ? `#/${epoca}/${t.id}/ao-vivo` : '#';
+}
+
+export function cartaoVivo(t, j, mapaL, ctx) {
+  const emCasa = String(j.casaFid) === String(t.teamFid);
+  const [pc, pf] = j.pontos || [0, 0];
+  const meus = (emCasa ? pc : pf) ?? 0;
+  const deles = (emCasa ? pf : pc) ?? 0;
+  const adv = emCasa ? j.fora : j.casa;
+  const advFid = emCasa ? j.foraFid : j.casaFid;
+  const quando = `P${j.periodo ?? '—'}${j.relogio ? ' · ' + F.relogio(j.relogio) : ''}`;
+  const data = j.inicio || j.data;
+
+  return card('A decorrer', `
+    <a class="card-b prox prox-link" href="${esc(hrefVivo(t, ctx))}"
+      aria-label="Abrir o marcador ao vivo: ${esc(t.nomeCurto)} ${meus} a ${deles} ${esc(adv)}">
+      <div class="prox-data">${esc(F.dataLonga(data))} · ${emCasa ? 'em casa' : 'fora'}</div>
+      <div class="res-linha">
+        <div class="res-sc">${meus}<i>–</i>${deles}</div>
+        <span class="res res-v">Em direto</span>
+      </div>
+      <div class="prox-adv prox-adv-sm">${logo(mapaL.get(String(advFid)), 'tlogo-sm')}${esc(adv)}</div>
+      ${parciais({ ...j, emCasa })}
+      ${j.jornada ? `<div class="prox-meta"><span class="tag tag-mut">${esc(j.jornada)}</span></div>` : ''}
+      <div class="prox-ver">Ver marcador ao vivo →</div>
+    </a>`, `<span class="side">${esc(quando)}</span>`);
+}
+
 function cartaoUltimo(t, j, mapaL) {
   if (!j) {
     return card('Último resultado', vazio('Ainda sem jogos', 'Esta equipa ainda não disputou nenhum jogo.'));
@@ -149,14 +179,75 @@ function graficoPontos(t) {
     </span>`);
 }
 
+// Enquanto houver um jogo desta equipa a decorrer, o cartão "Próximo jogo"
+// passa a mostrar o marcador em directo. Sem jogo, fica o próximo do JSON.
+function acompanharVivo(root, t, ctx) {
+  const alvo = root.querySelector('#resumo-proximo');
+  if (!alvo) return () => {};
+  const mapaL = D.logosEquipa(t);
+  let parado = false;
+  let timer = null;
+  let vivo = false;
+
+  async function tick() {
+    if (parado) return;
+    try {
+      const r = await fetch('/api/live', { cache: 'no-store' });
+      if (!r.ok) throw new Error(String(r.status));
+      const d = await r.json();
+      if (d.erro && !(d.jogos || []).length) throw new Error(d.erro);
+      if (parado) return;
+
+      const j = (d.jogos || []).find((x) => String(x.casaFid) === String(t.teamFid)
+        || String(x.foraFid) === String(t.teamFid));
+      if (j) {
+        vivo = true;
+        alvo.innerHTML = cartaoVivo(t, j, mapaL, ctx);
+      } else if (vivo) {
+        vivo = false;
+        alvo.innerHTML = cartaoProximo(t, D.proximoJogo(t), mapaL);
+      }
+    } catch { /* sem direto: mantém o cartão que está */ }
+    if (!parado) timer = setTimeout(tick, vivo ? 4000 : 20000);
+  }
+
+  tick();
+  return () => { parado = true; clearTimeout(timer); };
+}
+
+function montarGrafico(root, t) {
+  const alvo = root.querySelector('#grafico-pontos');
+  if (!alvo) return () => {};
+  const jogos = D.realizados(t).filter((j) => j.meus != null);
+  let largura = 0;
+
+  const desenhar = () => {
+    const w = Math.round(alvo.clientWidth);
+    if (!w || w === largura) return;
+    largura = w;
+    alvo.innerHTML = G.linhaPontos(jogos, w);
+    alvo.setAttribute('aria-label', G.descreverPontos(jogos));
+  };
+
+  desenhar();
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const observador = new ResizeObserver(desenhar);
+    observador.observe(alvo);
+    return () => observador.disconnect();
+  }
+  window.addEventListener('resize', desenhar);
+  return () => window.removeEventListener('resize', desenhar);
+}
+
 export default {
-  render(t) {
+  render(t, ctx) {
     const prox = D.proximoJogo(t);
     const ult = D.ultimoJogo(t);
     const mapaL = D.logosEquipa(t);
     return `
       <div class="grid grid-2">
-        ${cartaoProximo(t, prox, mapaL)}
+        <div id="resumo-proximo">${cartaoProximo(t, prox, mapaL)}</div>
         ${cartaoUltimo(t, ult, mapaL)}
       </div>
       <div class="grid grid-2" style="margin-top:14px">
@@ -167,28 +258,9 @@ export default {
       <div style="margin-top:14px">${graficoPontos(t)}</div>`;
   },
 
-  mount(root, t) {
-    const alvo = root.querySelector('#grafico-pontos');
-    if (!alvo) return;
-    const jogos = D.realizados(t).filter((j) => j.meus != null);
-    let largura = 0;
-
-    const desenhar = () => {
-      const w = Math.round(alvo.clientWidth);
-      if (!w || w === largura) return;
-      largura = w;
-      alvo.innerHTML = G.linhaPontos(jogos, w);
-      alvo.setAttribute('aria-label', G.descreverPontos(jogos));
-    };
-
-    desenhar();
-
-    if (typeof ResizeObserver !== 'undefined') {
-      const observador = new ResizeObserver(desenhar);
-      observador.observe(alvo);
-      return () => observador.disconnect();
-    }
-    window.addEventListener('resize', desenhar);
-    return () => window.removeEventListener('resize', desenhar);
+  mount(root, t, ctx) {
+    const pararVivo = acompanharVivo(root, t, ctx);
+    const pararGrafico = montarGrafico(root, t);
+    return () => { pararVivo(); pararGrafico(); };
   },
 };

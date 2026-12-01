@@ -12,7 +12,7 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const view = (f) => import(pathToFileURL(path.join(RAIZ, 'app/js/views', f)).href);
 
-const { default: resumo } = await view('resumo.js');
+const { default: resumo, cartaoVivo } = await view('resumo.js');
 const { default: jogos } = await view('jogos.js');
 const { default: jogo } = await view('jogo.js');
 const { default: classificacao } = await view('classificacao.js');
@@ -22,6 +22,7 @@ const { default: api } = await view('api.js');
 const { default: inicio } = await view('inicio.js');
 
 const dados = JSON.parse(fs.readFileSync(path.join(RAIZ, 'data/farense.json'), 'utf8'));
+const Dd = await import(pathToFileURL(path.join(RAIZ, 'app/js/data.js')).href);
 
 // A vista da API lê localStorage; fora do browser não existe e a vista tem de aguentar.
 let falhas = 0;
@@ -45,13 +46,31 @@ function verificar(nome, html) {
   }
 }
 
+function contem(nome, html, texto) {
+  testes += 1;
+  if (!html.includes(texto)) {
+    falhas += 1;
+    console.error(`  FALHA ${nome}: falta ${texto}`);
+  }
+}
+
 for (const ep of dados.epocas) {
   verificar(`${ep.id} inicio`, inicio.render(ep));
   for (const t of ep.equipas) {
     const ctx = { epoca: ep.id, equipa: t.id, vista: 'resumo', param: null };
     const marca = `${ep.id}/${t.id}`;
 
-    verificar(`${marca} resumo`, resumo.render(t, ctx));
+    const htmlResumo = resumo.render(t, ctx);
+    verificar(`${marca} resumo`, htmlResumo);
+    const tabela = Dd.classificacao(t);
+    if (tabela) {
+      const n = (htmlResumo.match(/<td class="pos">/g) || []).length;
+      testes += 1;
+      if (n !== tabela.linhas.length) {
+        falhas += 1;
+        console.error(`  FALHA ${marca} classificação: ${n}/${tabela.linhas.length} equipas`);
+      }
+    }
     verificar(`${marca} jogos`, jogos.render(t, ctx));
     verificar(`${marca} classificacao`, classificacao.render(t, ctx));
     verificar(`${marca} plantel`, plantel.render(t, ctx));
@@ -92,6 +111,13 @@ for (const ep of dados.epocas) {
       const sim = simularLive(t, j);
       const marca = `${ep.id}/${t.id} ao-vivo simulado ${j.fid}`;
       verificar(marca, desenharLive(t, { atualizado: '2026-01-01 20:00:00', erro: null }, [sim]));
+      const liveHtml = cartaoVivo(t, sim, Dd.logosEquipa(t), { epoca: ep.id });
+      verificar(`${marca} resumo`, liveHtml);
+      const [pc, pf] = sim.pontos;
+      const meus = sim.emCasa ? pc : pf;
+      const deles = sim.emCasa ? pf : pc;
+      contem(`${marca} resumo marcador`, liveHtml, `${meus}<i>–</i>${deles}`);
+      contem(`${marca} resumo link`, liveHtml, `href="#/${ep.id}/${t.id}/ao-vivo"`);
       for (const largura of [390, 820, 1440]) {
         verificar(`${marca} fluxo ${largura}`, G.linhaFluxo(sim, largura) + G.descreverFluxo(sim));
         verificar(`${marca} parciais ${largura}`, G.barrasParciais(sim, largura) + G.descreverParciais(sim));
@@ -177,7 +203,6 @@ verificar('ao-vivo sem jogos', desenharLive(dados.epocas[0].equipas[0], { atuali
 
 // Cartão de jogador: cada jogador de cada plantel, com cada métrica do gráfico.
 const Jg = await import(pathToFileURL(path.join(RAIZ, 'app/js/jogador.js')).href);
-const Dd = await import(pathToFileURL(path.join(RAIZ, 'app/js/data.js')).href);
 for (const ep of dados.epocas) {
   for (const t of ep.equipas) {
     for (const a of Dd.statsPlantel(t)) {
