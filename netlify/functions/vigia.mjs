@@ -18,6 +18,7 @@ import { carregarAgenda } from './live.mjs';
 const JANELA_RECENTE = 6 * 3600 * 1000; // jogo acabado há menos disto conta como "acabou agora"
 const ATRASO_EXTRA = 45 * 60 * 1000;
 const DEBOUNCE = 4 * 60 * 1000; // no máximo um disparo por este intervalo
+const INTERVALO_SEM_AGENDA = 15 * 60 * 1000; // com a API em baixo, dispara a reserva FPB a este ritmo
 
 /**
  * Lógica pura. `prev` é o estado guardado, `jogos` a agenda actual
@@ -87,7 +88,22 @@ export default async () => {
 
   const mapa = await carregarAgenda(true);
   if (!mapa || !mapa.size) {
-    // Agenda vazia = falha da plataforma, não "nenhum jogo": não mexe no estado.
+    // Agenda vazia = falha da plataforma, não "nenhum jogo": não mexe nos
+    // estados dos jogos. Mas sem agenda o vigia fica cego e os jogos que
+    // acabam nunca disparam a actualização; dispara então o workflow a cada
+    // INTERVALO_SEM_AGENDA para a reserva FPB (resultados e parciais) correr.
+    const prev0 = (await loja.get('estado', { type: 'json' }).catch(() => null)) || {};
+    const agora0 = Date.now();
+    if (agora0 - (prev0.ultimoDisparo || 0) >= INTERVALO_SEM_AGENDA) {
+      try {
+        await dispararWorkflow(token, repo);
+        await loja.setJSON('estado', { ...prev0, ultimoDisparo: agora0 });
+        console.log('vigia: agenda vazia, workflow disparado para a reserva FPB');
+        return new Response('agenda vazia, disparado', { status: 200 });
+      } catch (e) {
+        console.log(`vigia: agenda vazia e o disparo falhou: ${e.message}`);
+      }
+    }
     console.log('vigia: agenda vazia, a tentar no próximo tick');
     return new Response('agenda vazia', { status: 200 });
   }
