@@ -222,6 +222,55 @@ function campoEquipa(t) {
   };
 }
 
+// O total e os parciais da API so mudam no fim do periodo. O log de accoes
+// actualiza a cada cesto, por isso e a fonte do marcador ao vivo.
+export function placarFluxo(accoes, casaFid, foraFid, total, parciais) {
+  const casa = casaFid == null ? null : String(casaFid);
+  const fora = foraFid == null ? null : String(foraFid);
+  const fluxo = new Map();
+  let temPontos = false;
+
+  for (const a of accoes || []) {
+    if (!Array.isArray(a) || a[4] !== 'POINTS') continue;
+    temPontos = true;
+    if (!a[7]) continue;
+    const eq = a[8] == null ? null : String(a[8]);
+    if (!eq || (eq !== casa && eq !== fora)) continue;
+    let valor = Number(a[6]);
+    if (!Number.isFinite(valor) || valor <= 0) {
+      valor = a[5] === 'FREE_THROW' ? 1 : a[5] === 'OUT_ARC' ? 3 : 2;
+    }
+    const per = a[0] == null ? 0 : Number(a[0]) || 0;
+    const cur = fluxo.get(per) || [0, 0];
+    cur[eq === casa ? 0 : 1] += valor;
+    fluxo.set(per, cur);
+  }
+
+  if (!temPontos) {
+    return {
+      pontos: [total?.homeScore ?? 0, total?.awayScore ?? 0],
+      parciais: (parciais || []).filter((q) => q && q.period != null)
+        .map((q) => [q.period, q.homeScore ?? 0, q.awayScore ?? 0]),
+    };
+  }
+
+  const mapa = new Map();
+  for (const q of parciais || []) {
+    if (!q || q.period == null) continue;
+    const per = Number(q.period);
+    if (Number.isFinite(per)) {
+      mapa.set(per, [Number(q.homeScore) || 0, Number(q.awayScore) || 0]);
+    }
+  }
+  for (const [per, v] of fluxo) mapa.set(per, v);
+
+  const lista = [...mapa.entries()]
+    .sort((a, b) => (a[0] || 0) - (b[0] || 0))
+    .map(([per, v]) => [per, v[0], v[1]]);
+  const pontos = lista.reduce((acc, [, h, a]) => [acc[0] + h, acc[1] + a], [0, 0]);
+  return { pontos, parciais: lista };
+}
+
 // --------------------------------------------------------------- jogo atual --
 async function jogoDetalhado(fid) {
   const entrada = agenda.mapa && agenda.mapa.get(String(fid));
@@ -234,6 +283,7 @@ async function jogoDetalhado(fid) {
 
   const ts = m.timeStatus || {};
   const total = (m.scores && m.scores.total) || {};
+  const parciaisSwish = (m.scores && m.scores.partials) || [];
   const stats = m.stats || {};
 
   const out = {
@@ -248,7 +298,7 @@ async function jogoDetalhado(fid) {
     casaFid: (m.homeTeam || {}).fid,
     foraFid: (m.awayTeam || {}).fid,
     pontos: [total.homeScore ?? 0, total.awayScore ?? 0],
-    parciais: ((m.scores && m.scores.partials) || []).map((q) => [q.period, q.homeScore, q.awayScore]),
+    parciais: parciaisSwish.map((q) => [q.period, q.homeScore, q.awayScore]),
     lideranca: stats.biggestLead
       ? {
         maiorCasa: (stats.biggestLead || {}).homeTeam,
@@ -300,6 +350,10 @@ async function jogoDetalhado(fid) {
   }
   out.eventos = (m.events || []).map((e) => [e.code, e.createdAt])
     .sort((a, b) => String(a[1] || '').localeCompare(String(b[1] || '')));
+
+  const fluxo = placarFluxo(out.accoes, out.casaFid, out.foraFid, total, parciaisSwish);
+  out.pontos = fluxo.pontos;
+  out.parciais = fluxo.parciais;
 
   return out;
 }

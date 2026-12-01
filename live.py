@@ -72,6 +72,51 @@ def equipas():
     return out
 
 
+def placar_fluxo(accoes, casa_fid, fora_fid, total, parciais):
+    """Marcador a partir das accoes. A API so actualiza os parciais no fim do periodo."""
+    casa = None if casa_fid is None else str(casa_fid)
+    fora = None if fora_fid is None else str(fora_fid)
+    fluxo = {}
+    tem_pontos = False
+
+    for a in accoes or []:
+        if len(a) < 9 or a[4] != 'POINTS':
+            continue
+        tem_pontos = True
+        if not a[7]:
+            continue
+        eq = None if a[8] is None else str(a[8])
+        if eq is None or (eq != casa and eq != fora):
+            continue
+        try:
+            valor = int(a[6] or 0)
+        except (TypeError, ValueError):
+            valor = 0
+        if valor <= 0:
+            valor = 1 if a[5] == 'FREE_THROW' else 3 if a[5] == 'OUT_ARC' else 2
+        lado = 0 if eq == casa else 1
+        per = a[0] if a[0] is not None else 0
+        cur = fluxo.setdefault(per, [0, 0])
+        cur[lado] += valor
+
+    if not tem_pontos:
+        return ([total.get('homeScore'), total.get('awayScore')],
+                [[q.get('period'), q.get('homeScore') or 0, q.get('awayScore') or 0]
+                 for q in (parciais or [])])
+
+    mapa = {}
+    for q in parciais or []:
+        per = q.get('period')
+        if per is None:
+            continue
+        mapa[per] = [int(q.get('homeScore') or 0), int(q.get('awayScore') or 0)]
+    for per, v in fluxo.items():
+        mapa[per] = v
+
+    out = [[per, v[0], v[1]] for per, v in sorted(mapa.items())]
+    return ([sum(v[0] for v in mapa.values()), sum(v[1] for v in mapa.values())], out)
+
+
 class Estado:
     def __init__(self):
         self.c = Swish()
@@ -145,7 +190,8 @@ class Estado:
         if not m:
             return None
         ts = m.get('timeStatus') or {}
-        sc = (m.get('scores') or {}).get('total') or {}
+        scores = m.get('scores') or {}
+        sc = scores.get('total') or {}
         out = {
             'fid': fid, 'status': m.get('status'), 'inicio': m.get('date'),
             'jornada': m.get('roundName'),
@@ -156,7 +202,7 @@ class Estado:
             'foraFid': (m.get('awayTeam') or {}).get('fid'),
             'pontos': [sc.get('homeScore'), sc.get('awayScore')],
             'parciais': [[q['period'], q['homeScore'], q['awayScore']]
-                         for q in ((m.get('scores') or {}).get('partials') or [])],
+                         for q in (scores.get('partials') or [])],
             'lideranca': None,
             'jogadores': {'casa': [], 'fora': []},
             'accoes': [], 'eventos': [],
@@ -195,6 +241,9 @@ class Estado:
                 int(a['sequence']) if a.get('sequence') is not None else None])
         out['eventos'] = sorted(([e.get('code'), e.get('createdAt')]
                                  for e in m.get('events') or []), key=lambda e: e[1] or '')
+        out['pontos'], out['parciais'] = placar_fluxo(
+            out['accoes'], out['casaFid'], out['foraFid'], sc,
+            scores.get('partials') or [])
         return out
 
     # -- ciclo ----------------------------------------------------------
