@@ -8,6 +8,7 @@ Web app (UI and docs in European Portuguese) with fixtures, results, standings a
 
 ```bash
 python3 serve.py [--port 8790] [--host 127.0.0.1] [--no-live]   # local server on :8000 (Python 3.9+ stdlib only)
+python3 manual.py [--validar]                                   # junta data/manual.json ao boxscore da Swish (só o que a Swish não dá)
 python3 build_data.py                                           # refetch API (cached in cache/) and rewrite data/farense.json
 node scripts/check-views.mjs                                    # smoke test (also `npm run check`): every view × team × game against data/farense.json
 for f in app/js/*.js app/js/views/*.js; do node --check "$f"; done   # syntax check
@@ -38,7 +39,7 @@ Two independent halves joined by `data/farense.json`:
 ## Gotchas
 
 - Source files use **LF** line endings. When editing programmatically (Python `open()` on Windows, `sed`), do not introduce CRLF: it turns the whole file into a diff.
-- The source has **no missed field goals, rebounds, assists, steals, blocks or turnovers** (always zero), so field-goal percentage is impossible. Views show only made 2/3-pointers and free throws as made/attempted; keep it that way and keep the on-screen disclaimer.
+- The source has **no missed field goals, rebounds, assists, steals, blocks or turnovers** (always zero), so field-goal percentage is impossible. Views show only made 2/3-pointers and free throws as made/attempted; keep it that way and keep the on-screen disclaimer. **Exception:** games listed in `data/manual.json` (manual stats transcribed from images, template for Sub 14 M A, source JT Ball Stats) get a `man` object per player with missed 2/3-pointers (`f2`,`f3`) and RO/RD/AST/RB(steals)/BLQ/TO; the boxscore then shows those columns plus made/attempted. Swish data is official and always wins: `manual.py` only adds what Swish lacks and never compares with or overrides Swish; players are matched by name, and the only check is the image transcription's own consistency (points = 2·c2+3·c3+cll per player, sum = TOTAL row). Run `python3 manual.py` (applies to `data/farense.json`) or `--validar`; `build_data.py` calls it after each rebuild. Keep the disclaimer for games without manual data.
 - API timestamps end in `Z` but are the venue's local time. Parse the components from the text; never convert time zones.
 - **A Swish dar 502 não é a API em baixo: é o gateway a recusar pedidos sem os headers da app.** `swish_client.py` e `netlify/functions/live.mjs` têm de enviar `User-Agent: com.nbn23.fansapp/<versão> (uid=<user_id do JWT>)`, `x-package-name`, `x-package-version`, `x-device-id`, `x-user-premium: false` e `apollographql-client-name/version` (fix `7f309a6`). Com o 502 sem token, sem User-Agent certo ou com a versão desatualizada, confirmar primeiro os headers (e a `VERSION`, a do APK em uso) antes de concluir que a NBN23 caiu. O `live.py` herda-os do `swish_client.py`; o `live.mjs` tem-nos duplicados, mantê-los iguais.
 - A cache de `build_data.py` (`cache/`) só vale 5 min (`MIN_CACHE`), excepto jogos `CLOSED`, que ficam para sempre. `jogado` sai da agenda (`teamMatch`), por isso uma agenda antiga deixa um jogo acabado como `LIVE`; `--sem-cache` força tudo de novo.

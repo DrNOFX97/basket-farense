@@ -66,51 +66,174 @@ export function cabecalhoBox(nome, lado) {
   return `<div class="card-h"><h2>${esc(nome)}</h2><span class="side">${lado}</span></div>`;
 }
 
+// Estatísticas manuais (data/manual.json): só o que a Swish não regista. Os
+// dados oficiais da Swish têm prioridade e nunca são substituídos.
+const CABECALHO_MANUAL = (lado) => [
+  th(lado, 'ro', 'RO', 'Ressaltos ofensivos (manual)'),
+  th(lado, 'rd', 'RD', 'Ressaltos defensivos (manual)'),
+  th(lado, 'res', 'RES', 'Ressaltos totais (manual)'),
+  th(lado, 'ast', 'AST', 'Assistências (manual)'),
+  th(lado, 'rb', 'RB', 'Roubos de bola (manual)'),
+  th(lado, 'blq', 'BLQ', 'Bloqueios (manual)'),
+  th(lado, 'to', 'TO', 'Perdas de bola (manual)'),
+].join('');
+const LEGENDA_MANUAL = `<p class="box-leg"><b>RO / RD / RES</b> ressaltos ofensivos / defensivos / totais · <b>AST</b> assistências · <b>RB</b> roubos de bola · <b>BLQ</b> bloqueios · <b>TO</b> perdas de bola. <b>2P / 3P</b> com barra são convertidos/tentados (os tentados vêm do registo manual). Estas colunas vêm de estatísticas registadas manualmente, não são dados oficiais; onde há dados oficiais, valem os oficiais.</p>`;
+const MAN = ['ro', 'rd', 'res', 'ast', 'rb', 'blq', 'to'];
+
+// Convertidos (Swish) e, quando há falhados manuais, convertidos/tentados.
+function cestos(feitos, falhados) {
+  return falhados === undefined || falhados === null ? `${feitos}` : `${feitos}/${feitos + falhados}`;
+}
+
+// Só soma os falhados se todos os jogadores com lançamentos os têm.
+function falhadosTotal(lista, k) {
+  let t = 0;
+  for (const p of lista) {
+    const f = p.man && p.man[k];
+    if (f === undefined || f === null) {
+      if ((k === 'f2' ? p.c2 : p.c3) > 0 || !p.man) return null;
+      continue;
+    }
+    t += f;
+  }
+  return t;
+}
+
+function colunasManual(p) {
+  return MAN.map((k) => `<td>${p.man && p.man[k] !== null && p.man[k] !== undefined ? p.man[k] : '–'}</td>`).join('');
+}
+
+function totaisManual(lista) {
+  // Se algum jogador não tem o valor (ex.: jogo só com ressaltos totais), não há total.
+  return MAN.map((k) => (lista.some((p) => p.man && (p.man[k] === null || p.man[k] === undefined))
+    ? '<td>–</td>'
+    : `<td>${lista.reduce((s, p) => s + (p.man ? p.man[k] : 0), 0)}</td>`)).join('');
+}
+
+// --- Ordenação por coluna -------------------------------------------------
+// O estado vive por tabela (`lado`) e sobrevive às re-renderizações do ao vivo.
+const ORDEM = {};
+const REGISTO = new Map();
+const VALOR = {
+  num: (p) => parseInt(p.num, 10),
+  nome: (p) => p.nome || '',
+  min: (p) => p.min || 0,
+  pts: (p) => p.pts ?? 0,
+  c2: (p) => p.c2,
+  c3: (p) => p.c3,
+  cll: (p) => p.cll,
+  ft: (p) => p.ft,
+  fr: (p) => p.fr ?? 0,
+  val: (p) => p.val,
+  pm: (p) => p.pm,
+};
+
+function valorOrdem(p, k) {
+  let v;
+  if (MAN.includes(k)) v = p.man ? p.man[k] : null;
+  else v = VALOR[k] ? VALOR[k](p) : null;
+  return v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? null : v;
+}
+
+function ordenar(lista, o) {
+  if (!o) return [...lista].sort((a, b) => (b.min || 0) - (a.min || 0) || (b.pts || 0) - (a.pts || 0));
+  return [...lista].sort((a, b) => {
+    const x = valorOrdem(a, o.k);
+    const y = valorOrdem(b, o.k);
+    if (x === null && y === null) return (b.pts || 0) - (a.pts || 0);
+    if (x === null) return 1; // sem valor: sempre no fim, nos dois sentidos
+    if (y === null) return -1;
+    const c = typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y), 'pt') : x - y;
+    return c ? o.dir * c : (b.pts || 0) - (a.pts || 0);
+  });
+}
+
+function th(lado, k, texto, titulo, cls = '') {
+  const o = ORDEM[lado];
+  const act = o && o.k === k;
+  return `<th scope="col" class="sortable${act ? ' act' : ''}${cls ? ' ' + cls : ''}" data-sort="${k}" tabindex="0"
+    title="${titulo} · clique para ordenar" aria-sort="${act ? (o.dir === 1 ? 'ascending' : 'descending') : 'none'}">${texto}${act ? `<span class="arrow">${o.dir === 1 ? '↑' : '↓'}</span>` : ''}</th>`;
+}
+
+function alternarOrdem(cabecalho) {
+  const wrap = cabecalho.closest('.box-wrap');
+  if (!wrap) return;
+  const lado = wrap.dataset.box;
+  const reg = REGISTO.get(lado);
+  if (!reg) return;
+  const k = cabecalho.dataset.sort;
+  const o = ORDEM[lado];
+  ORDEM[lado] = o && o.k === k ? { k, dir: -o.dir } : { k, dir: k === 'nome' || k === 'num' ? 1 : -1 };
+  wrap.innerHTML = corpoBox(reg.lista, reg.iniciais, lado);
+  const novo = wrap.querySelector(`[data-sort="${k}"]`);
+  if (novo) novo.focus();
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest && e.target.closest('.box-wrap th[data-sort]');
+    if (c) alternarOrdem(c);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const c = e.target.closest && e.target.closest('.box-wrap th[data-sort]');
+    if (c) { e.preventDefault(); alternarOrdem(c); }
+  });
+}
+
 export function tabelaBox(lista, iniciais = new Set(), lado = 'nos') {
   if (!lista || !lista.length) return vazio('Sem boxscore', 'Ainda não há estatísticas individuais deste jogo.');
-  const jogadores = [...lista].sort((a, b) => (b.min || 0) - (a.min || 0) || (b.pts || 0) - (a.pts || 0));
+  REGISTO.set(lado, { lista, iniciais });
+  return `<div class="box-wrap" data-box="${esc(lado)}">${corpoBox(lista, iniciais, lado)}</div>`;
+}
 
+function corpoBox(lista, iniciais, lado) {
+  const manual = lista.some((p) => p.man);
+  const jogadores = ordenar(lista, ORDEM[lado]);
   const linhas = jogadores.map((p) => `<tr>
     <td class="pos">${esc(p.num || '-')}</td>
     <td class="name">${p.fid && lado === 'nos' ? jogadorBtn(p.fid, p.nome, p.foto) : `<span class="pname"><span>${esc(p.nome)}</span></span>`}${iniciais.has(String(p.fid)) ? ' <small class="ini" title="Cinco inicial">★</small>' : ''}</td>
     <td>${F.mmss(p.min)}</td>
     <td><b>${p.pts ?? 0}</b></td>
-    <td>${p.c2}</td>
-    <td>${p.c3}</td>
+    <td>${cestos(p.c2, p.man && p.man.f2)}</td>
+    <td>${cestos(p.c3, p.man && p.man.f3)}</td>
     <td>${p.cll}/${p.cll + p.fll}</td>
     <td class="${p.ft >= 5 ? 'f5' : p.ft === 4 ? 'f4' : ''}"${p.ft >= 5 ? ' title="Excluído por 5 faltas"' : p.ft === 4 ? ' title="4 faltas"' : ''}>${p.ft}</td>
     <td>${p.fr ?? 0}</td>
     <td>${p.val}</td>
     <td>${p.pm > 0 ? '+' : ''}${p.pm}</td>
+    ${manual ? colunasManual(p) : ''}
   </tr>`).join('');
 
   const tt = D.totaisJogo(lista);
   const total = `<tr class="total">
     <td></td><td class="name">Total</td>
     <td>${F.mmss(tt.min)}</td><td><b>${tt.pts}</b></td>
-    <td>${tt.c2}</td>
-    <td>${tt.c3}</td>
+    <td>${cestos(tt.c2, falhadosTotal(lista, 'f2'))}</td>
+    <td>${cestos(tt.c3, falhadosTotal(lista, 'f3'))}</td>
     <td>${tt.cll}/${tt.cll + tt.fll}</td>
     <td>${tt.ft}</td><td>${tt.fr}</td><td>${tt.val}</td>
     <td>${tt.pm > 0 ? '+' : ''}${tt.pm}</td>
+    ${manual ? totaisManual(lista) : ''}
   </tr>`;
 
   return `<div class="tw"><table class="box">
     <thead><tr>
-      <th scope="col">#</th><th scope="col" class="name">Jogador</th>
-      <th scope="col" title="Minutos jogados">MIN</th>
-      <th scope="col" title="Pontos">PTS</th>
-      <th scope="col" title="Cestos de 2 pontos convertidos">2P</th>
-      <th scope="col" title="Cestos de 3 pontos convertidos">3P</th>
-      <th scope="col" title="Lances livres convertidos / tentados">LL</th>
-      <th scope="col" title="Faltas cometidas">FT</th>
-      <th scope="col" title="Faltas sofridas">FR</th>
-      <th scope="col" title="Valorização (índice FIBA)">VAL</th>
-      <th scope="col" title="Diferença de pontos com o jogador em campo">+/−</th>
+      ${th(lado, 'num', '#', 'Número')}${th(lado, 'nome', 'Jogador', 'Jogador', 'name')}
+      ${th(lado, 'min', 'MIN', 'Minutos jogados')}
+      ${th(lado, 'pts', 'PTS', 'Pontos')}
+      ${th(lado, 'c2', '2P', 'Cestos de 2 pontos convertidos')}
+      ${th(lado, 'c3', '3P', 'Cestos de 3 pontos convertidos')}
+      ${th(lado, 'cll', 'LL', 'Lances livres convertidos / tentados')}
+      ${th(lado, 'ft', 'FT', 'Faltas cometidas')}
+      ${th(lado, 'fr', 'FR', 'Faltas sofridas')}
+      ${th(lado, 'val', 'VAL', 'Valorização (índice FIBA)')}
+      ${th(lado, 'pm', '+/−', 'Diferença de pontos com o jogador em campo')}
+      ${manual ? CABECALHO_MANUAL(lado) : ''}
     </tr></thead>
     <tbody>${linhas}${total}</tbody>
   </table></div>
-  <p class="box-leg"><b>MIN</b> minutos · <b>PTS</b> pontos · <b>2P / 3P</b> cestos convertidos · <b>LL</b> lances livres convertidos/tentados · <b>FT</b> faltas cometidas · <b>FR</b> faltas sofridas · <b>VAL</b> valorização · <b>+/−</b> diferença de pontos com o jogador em campo</p>`;
+  <p class="box-leg"><b>MIN</b> minutos · <b>PTS</b> pontos · <b>2P / 3P</b> cestos convertidos · <b>LL</b> lances livres convertidos/tentados · <b>FT</b> faltas cometidas · <b>FR</b> faltas sofridas · <b>VAL</b> valorização · <b>+/−</b> diferença de pontos com o jogador em campo</p>${manual ? LEGENDA_MANUAL : ''}`;
 }
 
 // Jogos sem boxscore: por realizar, terminados sem resultado ou só com o resultado.

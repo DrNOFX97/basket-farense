@@ -203,15 +203,20 @@ function cartaoQuintetos(j, per) {
   const lado = j.emCasa ? 'casa' : 'fora';
   const tc = A.tempoEmCampo(j, per)[lado];
   const nomes = new Map((j.jogadores[lado] || []).map((p) => [String(p.fid), p.nome]));
-  const lista = tc.quintetos.filter((q) => q.fids.length === 5).slice(0, 6);
+  const completos = tc.quintetos.filter((q) => q.fids.length === 5);
+  const lista = completos.slice(0, 10);
+  // O tempo de todos os quintetos soma a duração do jogo (ou do período escolhido).
+  const duracao = tc.quintetos.reduce((t, q) => t + q.ms, 0);
+  const pctJogo = (ms) => (duracao > 0 ? `${Math.round((100 * ms) / duracao)}%` : '–');
   if (!lista.length) return card('Quintetos', '<div class="empty">Sem quintetos completos neste período.</div>', ladoRot(per));
   const linhas = lista.map((q) => `<tr>
       <td class="name quint">${q.fids.map((f) => esc(apelido(nomes.get(f)))).join(' · ')}</td>
       <td>${F.mmss(Math.round(q.ms / 1000))}</td>
+      <td>${pctJogo(q.ms)}</td>
       <td title="Pontos marcados – sofridos com este cinco em campo">${q.pro}–${q.contra} <small>(${sinalPts(q.pro - q.contra)})</small></td>
     </tr>`).join('');
   return card('Quintetos', `<div class="tw"><table>
-    <thead><tr><th scope="col" class="name">Cinco em campo</th><th scope="col">Tempo</th><th scope="col" title="Pontos marcados – sofridos">Pts</th></tr></thead>
+    <thead><tr><th scope="col" class="name">Cinco em campo</th><th scope="col">Tempo</th><th scope="col" title="${per === 'todos' ? 'Percentagem do jogo' : 'Percentagem do período'} em que este cinco esteve em campo">${per === 'todos' ? '% jogo' : '% período'}</th><th scope="col" title="Pontos marcados – sofridos">Pts</th></tr></thead>
     <tbody>${linhas}</tbody></table></div>`, ladoRot(per));
 }
 

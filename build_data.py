@@ -17,6 +17,7 @@ import time
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from swish_client import Swish  # noqa: E402
+import manual  # noqa: E402
 
 CACHE = os.path.join(BASE, 'cache')
 OUT = os.path.join(BASE, 'data', 'farense.json')
@@ -77,7 +78,8 @@ def _jogo_fechado(d):
 
 def gql(key, query, variables=None):
     path = os.path.join(CACHE, key + '.json')
-    if not SEM_CACHE and _cache_valida(path, key.startswith('match_v2_')):
+    # Jogos fechados e nomes de jogadores nunca mudam: cache permanente.
+    if not SEM_CACHE and _cache_valida(path, key.startswith(('match_v2_', 'jogador_'))):
         d = json.load(open(path, encoding='utf-8'))
         # Jogo em cache ainda nao fechado (gravado a meio): volta a pedir.
         if not key.startswith('match_v2_') or _jogo_fechado(d):
@@ -465,6 +467,9 @@ def main():
 
     if not any(t['jogos'] for e in epocas for t in e['equipas']):
         raise SystemExit('ERRO: a API nao devolveu nenhum jogo; dados anteriores mantidos.')
+
+    # Estatisticas manuais (data/manual.json): so o que a Swish nao regista.
+    manual.aplicar(epocas)
 
     dados = {'gerado': time.strftime('%Y-%m-%d %H:%M'),
              'fonte': 'API NBN23 (Swish)',
