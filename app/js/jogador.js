@@ -90,7 +90,7 @@ function criar() {
   dlg.setAttribute('aria-labelledby', 'jcard-t');
   dlg.innerHTML = `<div class="sheet-painel jcard-painel">
     <div class="sheet-grip" aria-hidden="true"><i></i></div>
-    <button type="button" class="jc-fechar" aria-label="Fechar cartão do jogador">
+    <button type="button" class="jc-fechar" aria-label="Fechar cartão">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
     <div class="jc-corpo"></div>
@@ -174,6 +174,17 @@ export function abrir(t, epocaId, fid, origem = null) {
     obs = new ResizeObserver(desenharGrafico);
     obs.observe(dlg.querySelector('.jc-corpo'));
   }
+}
+
+// Abre o mesmo cartão com HTML já pronto (ex.: cartão de equipa). O HTML deve
+// ter o título com id="jcard-t" para o diálogo ficar etiquetado.
+export function abrirHTML(html, origem = null) {
+  criar();
+  if (obs) { obs.disconnect(); obs = null; }
+  gatilho = origem;
+  dlg.querySelector('.jc-corpo').innerHTML = html;
+  if (!dlg.open) dlg.showModal();
+  document.body.classList.add('sem-scroll');
 }
 
 // Liga o clique em qualquer [data-jogador] da página. obterContexto devolve

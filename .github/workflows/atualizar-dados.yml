@@ -80,12 +80,23 @@ jobs:
           print('mudou=' + ('true' if antes != depois else 'false'))
           PY
 
+      # Melhores marcadores das equipas adversárias (cartão na classificação).
+      # Só quando os dados mudaram (acabou um jogo), para não fazer dezenas de
+      # pedidos a cada 10 minutos; falhar aqui não impede a publicação.
+      - name: Marcadores das equipas adversárias
+        if: steps.mudou.outputs.mudou == 'true' && github.event.inputs.gerar != 'nao'
+        continue-on-error: true
+        env:
+          SWISH_EMAIL: ${{ secrets.SWISH_EMAIL }}
+          SWISH_PASSWORD: ${{ secrets.SWISH_PASSWORD }}
+        run: python3 adversarios.py
+
       - name: Commit
         if: steps.mudou.outputs.mudou == 'true'
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add data/farense.json
+          git add data/farense.json data/adversarios.json
           git commit -m "chore(dados): atualização automática"
           git push
 

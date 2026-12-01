@@ -155,6 +155,9 @@ class Handler(BaseHTTPRequestHandler):
                                           separators=(',', ':')).encode(),
                                'application/json; charset=utf-8')
 
+        if caminho == '/data/adversarios.json':
+            return self.ficheiro(os.path.join(BASE, 'data', 'adversarios.json'))
+
         if caminho in ('/', '/index.html'):
             return self.ficheiro(os.path.join(APP, 'index.html'))
 

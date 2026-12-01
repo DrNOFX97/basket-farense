@@ -194,6 +194,26 @@ for (const ep of dados.epocas) {
   }
 }
 
+// Cartão de equipa adversária: cada linha de cada classificação.
+const Eq = await import(pathToFileURL(path.join(RAIZ, 'app/js/equipa.js')).href);
+for (const ep of dados.epocas) {
+  for (const t of ep.equipas) {
+    const c = Dd.classificacao(t);
+    for (const l of (c ? c.linhas : [])) verificar(`${ep.id}/${t.id} cartão equipa ${l.nome}`, Eq.cartaoEquipaHTML(t, ep.id, l.fid));
+  }
+}
+
+// Marcadores das equipas adversárias (data/adversarios.json), quando existe.
+const FICH_ADV = path.join(RAIZ, 'data/adversarios.json');
+if (fs.existsSync(FICH_ADV)) {
+  const adv = JSON.parse(fs.readFileSync(FICH_ADV, 'utf8'));
+  for (const [epId, escaloes] of Object.entries(adv.epocas || {})) {
+    for (const [tId, equipas] of Object.entries(escaloes)) {
+      for (const [fid, lista] of Object.entries(equipas)) verificar(`${epId}/${tId} marcadores ${fid}`, Eq.marcadoresEpocaHTML(lista) || '<i>sem marcadores</i>');
+    }
+  }
+}
+
 // A vista da API lê localStorage, que fora do browser não existe: tem de aguentar.
 globalThis.location = { origin: 'https://exemplo.test' };
 verificar('api', api.render());

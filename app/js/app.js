@@ -3,6 +3,7 @@ import {
 } from './data.js';
 import * as F from './format.js';
 import { ligar as ligarJogador } from './jogador.js';
+import { ligar as ligarEquipa } from './equipa.js';
 import { esc } from './ui.js';
 
 import resumo from './views/resumo.js';
@@ -117,10 +118,10 @@ function desenharSidebar(ep, tAtual) {
   const construido = versao && versao.construido ? F.dataHora(versao.construido) : '';
   nota.innerHTML = [
     construido ? `Site: ${esc(construido)}` : '',
-    gerado ? `Dados NBN23: ${esc(gerado)}` : '',
+    gerado ? `Dados oficiais: ${esc(gerado)}` : '',
   ].filter(Boolean).join('<br>');
   nota.title = 'Site: última publicação desta versão. '
-    + 'Dados NBN23: última geração do ficheiro de dados.';
+    + 'Dados oficiais: última atualização do ficheiro de dados.';
   document.getElementById('live-link').setAttribute('href', href(ep.id, tAtual.id, 'ao-vivo'));
 }
 
@@ -566,6 +567,7 @@ function ligarShell() {
 
   ligarSheet();
   ligarJogador(contexto);
+  ligarEquipa(contexto);
 
   document.getElementById('sel-epoca').addEventListener('change', (e) => {
     trocarEpoca(e.target.value);

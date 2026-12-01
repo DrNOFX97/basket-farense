@@ -1405,6 +1405,19 @@ td.nome-curto { max-width: 120px; overflow: hidden; text-overflow: ellipsis; whi
 .pname-btn:hover > span { text-decoration: underline; text-underline-offset: 3px; }
 .pname-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lid-c .pname-btn { flex: 1; min-width: 0; }
+
+/* Nome de equipa adversária na classificação: abre o cartão de resumo. */
+.tname-btn {
+  appearance: none; background: none; border: 0; padding: 0; margin: 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px;
+}
+.tname-btn:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.tname-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eq-jogos a { grid-template-columns: 62px minmax(0, 1fr) 16px 64px; }
+.eq-jogos .jc-j { white-space: nowrap; }
+.eq-kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.eq-jogos a .jc-n:last-child { display: initial; }
+.eq-marc li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 7px 8px; }
 body.sem-scroll { overflow: hidden; }
 
 .jcard-painel { max-height: 92vh; }

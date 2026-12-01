@@ -59,6 +59,9 @@ fs.writeFileSync(
 
 fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
 fs.copyFileSync(DADOS, path.join(DIST, 'data', 'farense.json'));
+// Marcadores das equipas adversárias (pedido só ao abrir um cartão de equipa).
+const ADVERSARIOS = path.join(RAIZ, 'data', 'adversarios.json');
+if (fs.existsSync(ADVERSARIOS)) fs.copyFileSync(ADVERSARIOS, path.join(DIST, 'data', 'adversarios.json'));
 
 const dados = JSON.parse(fs.readFileSync(DADOS, 'utf8'));
 
