@@ -54,6 +54,25 @@ function ultimos(ep) {
     : vazio('Ainda sem jogos', 'Nenhum escalão disputou jogos nesta época.'));
 }
 
+// Jogo acabado que o JSON ainda não tem: completa-o em memória com o que o
+// /api/live devolveu (resultado, boxscore, ações), como a vista do jogo faz.
+// Devolve true se mudou alguma coisa.
+function fecharComDireto(ep, l) {
+  const t = D.equipa(ep.id, l.equipa && l.equipa.id) || D.equipaPorFid(ep.id, l.equipa && l.equipa.teamFid);
+  const j = t && D.jogo(t, l.fid);
+  if (!j || j.jogado) return false;
+  const [pc, pf] = l.pontos || [0, 0];
+  Object.assign(j, {
+    estado: 'CLOSED', jogado: true,
+    meus: j.emCasa ? pc : pf, adv: j.emCasa ? pf : pc,
+    parciais: l.parciais || j.parciais, lideranca: l.lideranca || j.lideranca,
+    jogadores: l.jogadores || j.jogadores, accoes: l.accoes || j.accoes,
+    eventos: l.eventos || j.eventos, detalhe: true,
+  });
+  j.resultado = j.meus > j.adv ? 'V' : 'D';
+  return true;
+}
+
 export default {
   render(ep) {
     return `
@@ -63,7 +82,7 @@ export default {
         <p class="comp">Escolha o escalão no menu.</p>
       </header>
       <div id="ini-vivo" aria-live="polite"></div>
-      <div class="grid grid-2"><div id="ini-prox">${proximos(ep)}</div>${ultimos(ep)}</div>`;
+      <div class="grid grid-2"><div id="ini-prox">${proximos(ep)}</div><div id="ini-ult">${ultimos(ep)}</div></div>`;
   },
 
   // Jogos a decorrer, de qualquer escalão. Falha em silêncio: sem ligação à
@@ -71,6 +90,7 @@ export default {
   mount(root, ep) {
     const alvo = root.querySelector('#ini-vivo');
     const prox = root.querySelector('#ini-prox');
+    const ult = root.querySelector('#ini-ult');
     let parar = false;
     let chaveVivos = '';
     const ver = async () => {
@@ -80,8 +100,14 @@ export default {
         if (parar) return;
         // Um jogo ao vivo já tem o seu bloco: sai dos próximos jogos.
         const vivos = new Set((d.jogos || []).map((j) => String(j.fid)));
+        // Acabou há pouco e o JSON ainda não o tem: passa já para os últimos resultados.
+        const mudou = (d.terminados || []).map((l) => fecharComDireto(ep, l)).some(Boolean);
         const chave = [...vivos].sort().join();
-        if (prox && chave !== chaveVivos) { chaveVivos = chave; prox.innerHTML = proximos(ep, vivos); }
+        if (prox && (mudou || chave !== chaveVivos)) {
+          chaveVivos = chave;
+          prox.innerHTML = proximos(ep, vivos);
+          if (ult) ult.innerHTML = ultimos(ep);
+        }
         const itens = (d.jogos || []).map((j) => {
           const t = D.equipa(ep.id, j.equipa && j.equipa.id) || D.equipaPorFid(ep.id, j.equipa && j.equipa.teamFid) || ep.equipas[0];
           const [pc, pf] = j.pontos || [0, 0];

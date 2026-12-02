@@ -456,7 +456,7 @@ function seguirDireto(root, t, ctx, j, redesenhar) {
       const d = await r.json();
       // Resposta com erro da plataforma: não diz nada sobre o jogo.
       if (d.erro && !(d.jogos || []).length) throw new Error(d.erro);
-      const l = (d.jogos || []).find((x) => String(x.fid) === String(j.fid));
+      const l = (d.jogos || []).concat(d.terminados || []).find((x) => String(x.fid) === String(j.fid));
       if (l) {
         visto = true;
         vivo = l.status === 'LIVE';

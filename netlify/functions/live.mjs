@@ -47,6 +47,10 @@ const TTL_AGENDA_JOGO = 30 * 1000;
 // Janela em que um jogo pode estar a decorrer (as horas da API são locais, ver CLAUDE.md).
 const JANELA_ANTES = 30 * 60 * 1000;
 const JANELA_DEPOIS = 4 * 3600 * 1000;
+// Jogos acabados há pouco continuam em `terminados` até o JSON os ter.
+const JANELA_TERMINADOS = 5 * 3600 * 1000;
+const TTL_TERMINADO = 5 * 60 * 1000;
+const terminadoCache = new Map();
 const PRAZO = 12000;
 const TIMEOUT = 8000;
 const ultimoBom = new Map(); // fid → { j, em }: último detalhe obtido sem erro
@@ -340,6 +344,7 @@ function pontosDoFluxo(out) {
 async function atualizar() {
   let erro = null;
   const jogos = [];
+  const terminados = [];
 
   try {
     const mapa = await carregarAgenda();
@@ -347,6 +352,7 @@ async function atualizar() {
 
     const agora = Date.now();
     const vivos = [];
+    const recentes = [];
 
     for (const [fid, entrada] of mapa) {
       const ts = (entrada.m && entrada.m.timeStatus) || {};
@@ -356,6 +362,26 @@ async function atualizar() {
         vivos.push(fid);
         continue;
       }
+      // Acabado nas últimas horas: a agenda dá-o como CLOSED.
+      const quando = Date.parse(entrada.m && entrada.m.date);
+      if ((ts.status === 'FINISHED' || ts.status === 'CLOSED') && !Number.isNaN(quando)
+        && agora - quando > 0 && agora - quando < JANELA_TERMINADOS) {
+        recentes.push(fid);
+      }
+    }
+
+    for (const fid of recentes) {
+      try {
+        let c = terminadoCache.get(fid);
+        if (!c || Date.now() - c.em > TTL_TERMINADO) {
+          const j = await jogoDetalhado(fid);
+          c = { j: j && j.status === 'CLOSED' ? j : null, em: Date.now() };
+          terminadoCache.set(fid, c);
+        }
+        if (c.j) terminados.push(c.j);
+      } catch (e) {
+        erro = `terminado ${fid}: ${e.message}`;
+      }
     }
 
     for (const fid of vivos) {
@@ -364,6 +390,8 @@ async function atualizar() {
         if (j && (j.status === 'LIVE' || j.estadoRelogio === 'LIVE')) {
           jogos.push(j);
           ultimoBom.set(fid, { j, em: Date.now() });
+        } else if (j && j.status === 'CLOSED') {
+          terminados.push(j);
         }
       } catch (e) {
         erro = `jogo ${fid}: ${e.message}`;
@@ -380,6 +408,7 @@ async function atualizar() {
   instantaneo = {
     atualizado: agoraTexto(),
     jogos,
+    terminados,
     erro,
   };
   instantaneoEm = Date.now();

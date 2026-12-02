@@ -20,6 +20,10 @@ TTL_AGENDA = 300
 TTL_AGENDA_JOGO = 30
 JANELA_ANTES = datetime.timedelta(minutes=30)
 JANELA_DEPOIS = datetime.timedelta(hours=4)
+# Jogos acabados ha pouco continuam em `terminados` ate o JSON os ter.
+JANELA_TERMINADOS = datetime.timedelta(hours=5)
+timedelta0 = datetime.timedelta(0)
+TTL_TERMINADO = 300
 
 
 
@@ -104,6 +108,7 @@ class Estado:
         self.tsched = 0.0
         self.snap = {'atualizado': None, 'jogos': [], 'erro': None}
         self.ultimo_erro = None
+        self.terminado_cache = {}  # fid -> (jogo, instante)
         self.ultimo_bom = {}  # fid -> (jogo, instante) do último detalhe obtido sem erro
 
     # -- agenda ---------------------------------------------------------
@@ -152,6 +157,32 @@ class Estado:
         return [fid for fid, e in sched.items()
                 if (e['m'].get('timeStatus') or {}).get('status') == 'LIVE'
                 or self.em_janela(e['m'], agora)]
+
+    def recentes(self, excluir):
+        # Acabados nas ultimas horas: a agenda da-os como CLOSED.
+        agora = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        out = []
+        for fid, e in self.agenda().items():
+            if fid in excluir:
+                continue
+            try:
+                dt = datetime.datetime.strptime((e['m'].get('date') or '')[:19], '%Y-%m-%dT%H:%M:%S')
+            except ValueError:
+                continue
+            estado = (e['m'].get('timeStatus') or {}).get('status')
+            if estado in ('FINISHED', 'CLOSED') and timedelta0 < agora - dt < JANELA_TERMINADOS:
+                out.append(fid)
+        return out
+
+    def terminado(self, fid):
+        c = self.terminado_cache.get(fid)
+        if c and time.time() - c[1] < TTL_TERMINADO:
+            return c[0]
+        j = self.jogo(fid)
+        if j and j['status'] != 'CLOSED':
+            j = None
+        self.terminado_cache[fid] = (j, time.time())
+        return j
 
     # -- jogo -----------------------------------------------------------
     def jogo(self, fid):
@@ -223,15 +254,18 @@ class Estado:
 
     # -- ciclo ----------------------------------------------------------
     def atualizar(self):
-        jogos = []
+        jogos, terminados = [], []
         self.ultimo_erro = None
         try:
-            for fid in self.candidatos():
+            cands = self.candidatos()
+            for fid in cands:
                 try:
                     j = self.jogo(fid)
                     if j and j['status'] == 'LIVE':
                         jogos.append(j)
                         self.ultimo_bom[fid] = (j, time.time())
+                    elif j and j['status'] == 'CLOSED':
+                        terminados.append(j)
                 except Exception as e:
                     self.ultimo_erro = f'jogo {fid}: {e}'
                     # Falha pontual: mantém o último estado bom (90 s) em vez de
@@ -239,11 +273,18 @@ class Estado:
                     ant = self.ultimo_bom.get(fid)
                     if ant and time.time() - ant[1] < 90:
                         jogos.append(ant[0])
+            for fid in self.recentes(set(cands)):
+                try:
+                    j = self.terminado(fid)
+                    if j:
+                        terminados.append(j)
+                except Exception as e:
+                    self.ultimo_erro = f'terminado {fid}: {e}'
         except Exception as e:
             self.ultimo_erro = str(e)
         snap = {
             'atualizado': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'jogos': jogos, 'erro': self.ultimo_erro,
+            'jogos': jogos, 'terminados': terminados, 'erro': self.ultimo_erro,
         }
         with self.lock:
             self.snap = snap
