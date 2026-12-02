@@ -103,10 +103,12 @@ export function futuros(t) {
 // Próximo jogo: por jogar e com data de hoje em diante. A data vem da fonte
 // como texto local (sem fusos), por isso compara-se o dia como texto. Jogos
 // por jogar com data já passada (adiados ou erros da fonte) não contam.
-export function proximoJogo(t) {
+// `excluir`: conjunto de fids a ignorar (jogos ao vivo, que já têm o seu bloco).
+export function proximoJogo(t, excluir) {
   const d = new Date();
   const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const f = futuros(t).filter((j) => !j.data || String(j.data).slice(0, 10) >= hoje);
+  const f = futuros(t).filter((j) => (!j.data || String(j.data).slice(0, 10) >= hoje)
+    && !(excluir && excluir.has(String(j.fid))));
   return f.length ? f[0] : null;
 }
 

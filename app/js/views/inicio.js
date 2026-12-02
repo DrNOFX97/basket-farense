@@ -32,9 +32,9 @@ function linha(ep, t, j, realizado) {
   </a>`;
 }
 
-function proximos(ep) {
+function proximos(ep, vivos) {
   const lista = ep.equipas
-    .map((t) => ({ t, j: D.proximoJogo(t) }))
+    .map((t) => ({ t, j: D.proximoJogo(t, vivos) }))
     .filter((x) => x.j)
     .sort((a, b) => String(a.j.data).localeCompare(String(b.j.data)))
     .slice(0, MAX);
@@ -63,19 +63,25 @@ export default {
         <p class="comp">Escolha o escalão no menu.</p>
       </header>
       <div id="ini-vivo" aria-live="polite"></div>
-      <div class="grid grid-2">${proximos(ep)}${ultimos(ep)}</div>`;
+      <div class="grid grid-2"><div id="ini-prox">${proximos(ep)}</div>${ultimos(ep)}</div>`;
   },
 
   // Jogos a decorrer, de qualquer escalão. Falha em silêncio: sem ligação à
   // API simplesmente não aparece o bloco.
   mount(root, ep) {
     const alvo = root.querySelector('#ini-vivo');
+    const prox = root.querySelector('#ini-prox');
     let parar = false;
+    let chaveVivos = '';
     const ver = async () => {
       try {
         const r = await fetch('/api/live', { cache: 'no-store' });
         const d = await r.json();
         if (parar) return;
+        // Um jogo ao vivo já tem o seu bloco: sai dos próximos jogos.
+        const vivos = new Set((d.jogos || []).map((j) => String(j.fid)));
+        const chave = [...vivos].sort().join();
+        if (prox && chave !== chaveVivos) { chaveVivos = chave; prox.innerHTML = proximos(ep, vivos); }
         const itens = (d.jogos || []).map((j) => {
           const t = D.equipa(ep.id, j.equipa && j.equipa.id) || D.equipaPorFid(ep.id, j.equipa && j.equipa.teamFid) || ep.equipas[0];
           const [pc, pf] = j.pontos || [0, 0];
