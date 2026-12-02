@@ -309,7 +309,31 @@ async function jogoDetalhado(fid) {
   out.eventos = (m.events || []).map((e) => [e.code, e.createdAt])
     .sort((a, b) => String(a[1] || '').localeCompare(String(b[1] || '')));
 
+  pontosDoFluxo(out);
   return out;
+}
+
+// O placard da Swish só atualiza no fim de cada período; o fluxo de jogo (ações)
+// é em direto. Marcador e parciais saem da soma das ações de pontos (igual ao
+// live.py e ao overlay.html). Sem ações, ficam os valores do placard.
+function pontosDoFluxo(out) {
+  const tot = { casa: 0, fora: 0 };
+  const per = new Map();
+  let viu = false;
+  for (const a of out.accoes) {
+    if (a[4] !== 'POINTS' || !a[7]) continue;
+    const lado = String(a[8]) === String(out.casaFid) ? 'casa'
+      : String(a[8]) === String(out.foraFid) ? 'fora' : null;
+    if (!lado) continue;
+    const v = a[6] || (a[5] === 'FREE_THROW' ? 1 : a[5] === 'OUT_ARC' ? 3 : 2);
+    tot[lado] += v;
+    if (!per.has(a[0])) per.set(a[0], { casa: 0, fora: 0 });
+    per.get(a[0])[lado] += v;
+    viu = true;
+  }
+  if (!viu) return;
+  out.pontos = [tot.casa, tot.fora];
+  out.parciais = [...per.entries()].sort((x, y) => x[0] - y[0]).map(([p, d]) => [p, d.casa, d.fora]);
 }
 
 // ------------------------------------------------------------------ refresh --

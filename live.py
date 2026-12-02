@@ -72,6 +72,29 @@ def equipas():
     return out
 
 
+def pontos_do_fluxo(out):
+    """O placard da Swish so atualiza no fim de cada periodo; o fluxo de jogo
+    (accoes) e em direto. Marcador e parciais saem da soma das accoes de pontos
+    (igual ao overlay.html). Sem accoes, ficam os valores do placard."""
+    tot, per = {'casa': 0, 'fora': 0}, {}
+    viu = False
+    for a in out['accoes']:
+        if a[4] != 'POINTS' or not a[7]:
+            continue
+        lado = ('casa' if str(a[8]) == str(out['casaFid'])
+                else 'fora' if str(a[8]) == str(out['foraFid']) else None)
+        if not lado:
+            continue
+        v = a[6] or (1 if a[5] == 'FREE_THROW' else 3 if a[5] == 'OUT_ARC' else 2)
+        tot[lado] += v
+        per.setdefault(a[0], {'casa': 0, 'fora': 0})[lado] += v
+        viu = True
+    if not viu:
+        return
+    out['pontos'] = [tot['casa'], tot['fora']]
+    out['parciais'] = [[p, d['casa'], d['fora']] for p, d in sorted(per.items())]
+
+
 class Estado:
     def __init__(self):
         self.c = Swish()
@@ -195,6 +218,7 @@ class Estado:
                 int(a['sequence']) if a.get('sequence') is not None else None])
         out['eventos'] = sorted(([e.get('code'), e.get('createdAt')]
                                  for e in m.get('events') or []), key=lambda e: e[1] or '')
+        pontos_do_fluxo(out)
         return out
 
     # -- ciclo ----------------------------------------------------------
