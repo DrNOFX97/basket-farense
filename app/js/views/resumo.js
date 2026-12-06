@@ -158,19 +158,69 @@ function numeros(t) {
 }
 
 // Equipa jogo a jogo e total acumulado, a partir dos registos manuais.
-function manualJogoAJogo(t) {
+// Ordenável por coluna; jogos sem registo ficam sempre no fim da lista.
+let ordemJogos = { k: 'data', dir: 1 };
+let equipaJogos = null;
+
+const COLS_JOGOS = [
+  { k: 'data', t: 'Jogo', cls: 'name' },
+  { k: 'resultado', t: 'V/D', tip: 'Vitória ou derrota' },
+  { k: 'res', t: 'RT' },
+  { k: 'ast', t: 'AST' },
+  { k: 'rb', t: 'RB' },
+  { k: 'blq', t: 'BLQ' },
+  { k: 'to', t: 'TO' },
+  { k: 'c2', t: '2P' },
+  { k: 'c3', t: '3P' },
+  { k: 'pc', t: 'Campo%' },
+];
+
+function valorJogo(g, k) {
+  if (k === 'data') return String(g.data);
+  if (k === 'resultado') return g.resultado || null;
+  if (!g.man) return null;
+  if (k === 'pc') {
+    const tot = g.man.t2 + g.man.t3;
+    return tot ? (g.man.c2 + g.man.c3) / tot : null;
+  }
+  return g.man[k];
+}
+
+function tabelaManualJogos(t) {
   const m = D.statsManual(t);
   if (!m) return '';
-  const linhas = m.porJogo.map((g) => `<tr>
+  const { k, dir } = ordemJogos;
+  const jogos = [...m.porJogo].sort((x, y) => {
+    const vx = valorJogo(x, k); const vy = valorJogo(y, k);
+    if (vx === null && vy === null) return String(x.data).localeCompare(String(y.data));
+    if (vx === null) return 1;
+    if (vy === null) return -1;
+    if (typeof vx === 'string') return dir * vx.localeCompare(vy) || String(x.data).localeCompare(String(y.data));
+    return vx === vy ? String(x.data).localeCompare(String(y.data)) : dir * (vx - vy);
+  });
+  const cab = COLS_JOGOS.map((c) => {
+    const act = k === c.k;
+    return `<th scope="col" class="sortable ${act ? 'act' : ''} ${c.cls || ''}" data-sort-jg="${c.k}"${c.tip ? ` title="${c.tip}"` : ''}
+      aria-sort="${act ? (dir === 1 ? 'ascending' : 'descending') : 'none'}">${c.t}${act ? `<span class="arrow">${dir === 1 ? '↑' : '↓'}</span>` : ''}</th>`;
+  }).join('');
+  const linhas = jogos.map((g) => `<tr>
     <td class="name">${esc(F.dataCurta(g.data))} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>
     <td>${esc(g.resultado || '')}</td>${M.celulas(g.man)}</tr>`).join('');
   const total = `<tr class="total"><td class="name">Total acumulado (${m.jogos} jogos)</td><td></td>${M.celulas(m.equipa)}</tr>`;
   const media = `<tr class="total"><td class="name">Média por jogo</td><td></td>${[m.equipa.res, m.equipa.ast, m.equipa.rb, m.equipa.blq, m.equipa.to]
     .map((v) => `<td>${F.num(v / m.jogos, 1)}</td>`).join('')}<td>${M.NADA}</td><td>${M.NADA}</td><td>${M.NADA}</td></tr>`;
-  return card('Equipa jogo a jogo · registo manual', `<div class="tw"><table class="box">
-    <thead><tr><th scope="col" class="name">Jogo</th><th scope="col" title="Vitória ou derrota">V/D</th>${M.cabecalho()}</tr></thead>
-    <tbody>${linhas}${total}${media}</tbody></table></div>
-    <p class="nota" style="padding:0 16px 14px">${M.LEGENDA}</p>`, `<span class="side">${m.jogos} de ${m.jogados} jogos</span>`);
+  return `<div class="tw"><table class="box">
+    <thead><tr>${cab}</tr></thead>
+    <tbody>${linhas}${total}${media}</tbody></table></div>`;
+}
+
+function manualJogoAJogo(t) {
+  const m = D.statsManual(t);
+  if (!m) return '';
+  if (equipaJogos !== t.id) { equipaJogos = t.id; ordemJogos = { k: 'data', dir: 1 }; }
+  return card('Equipa jogo a jogo · registo manual', `<div id="manual-jogos">${tabelaManualJogos(t)}</div>
+    <p class="nota" style="padding:0 16px 14px">Clica num título de coluna para ordenar; jogos sem registo ficam sempre no fim.
+    2P e 3P ordenam pelos convertidos. ${M.LEGENDA}</p>`, `<span class="side">${m.jogos} de ${m.jogados} jogos</span>`);
 }
 
 function graficoPontos(t) {
@@ -208,6 +258,18 @@ export default {
   },
 
   mount(root, t) {
+    const mj = root.querySelector('#manual-jogos');
+    if (mj) {
+      mj.addEventListener('click', (e) => {
+        const th = e.target.closest('[data-sort-jg]');
+        if (!th || !mj.contains(th)) return;
+        const k = th.dataset.sortJg;
+        if (ordemJogos.k === k) ordemJogos.dir *= -1;
+        else ordemJogos = { k, dir: k === 'data' || k === 'resultado' ? 1 : -1 };
+        mj.innerHTML = tabelaManualJogos(t);
+      });
+    }
+
     const alvo = root.querySelector('#grafico-pontos');
     if (!alvo) return;
     const jogos = D.realizados(t).filter((j) => j.meus != null);
