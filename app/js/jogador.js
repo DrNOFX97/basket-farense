@@ -13,13 +13,55 @@ const METRICAS = [['pts', 'Pontos'], ['val', 'Valorização'], ['min', 'Minutos'
 
 let dlg = null;
 let gatilho = null;
-let estado = { t: null, epoca: null, fid: null, metrica: 'pts' };
+let estado = { t: null, epoca: null, fid: null, metrica: 'pts', ordemMan: { k: 'data', dir: 1 } };
 let obs = null;
 
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 
 // HTML do conteúdo do cartão. Puro (sem DOM), para o teste de fumo.
-export function cartaoHTML(t, epocaId, fid, metrica = 'pts') {
+// Jogo a jogo do registo manual, ordenável por coluna. Jogos sem registo ficam
+// sempre no fim; a linha de total fica sempre em baixo.
+const COLS_MAN = [
+  { k: 'data', t: 'Jogo', cls: 'name' },
+  { k: 'res', t: 'RT' }, { k: 'ast', t: 'AST' }, { k: 'rb', t: 'RB' }, { k: 'blq', t: 'BLQ' }, { k: 'to', t: 'TO' },
+  { k: 'c2', t: '2P' }, { k: 'c3', t: '3P' }, { k: 'pc', t: 'Campo%' },
+];
+
+function valorManJogo(g, k) {
+  if (k === 'data') return String(g.data);
+  if (!g.man) return null;
+  if (k === 'c2') return g.c2;
+  if (k === 'c3') return g.c3;
+  if (k === 'pc') {
+    const tot = g.c2 + g.man.f2 + g.c3 + g.man.f3;
+    return tot ? (g.c2 + g.c3) / tot : null;
+  }
+  return g.man[k] ?? null;
+}
+
+export function tabelaManualHTML(jogos, mj, ordem = { k: 'data', dir: 1 }) {
+  const { k, dir } = ordem;
+  const lista = [...jogos].sort((x, y) => {
+    const vx = valorManJogo(x, k); const vy = valorManJogo(y, k);
+    if (vx === null && vy === null) return String(x.data).localeCompare(String(y.data));
+    if (vx === null) return 1;
+    if (vy === null) return -1;
+    if (typeof vx === 'string') return dir * vx.localeCompare(vy);
+    return vx === vy ? String(x.data).localeCompare(String(y.data)) : dir * (vx - vy);
+  });
+  const cab = COLS_MAN.map((c) => {
+    const act = k === c.k;
+    return `<th scope="col" class="sortable ${act ? 'act' : ''} ${c.cls || ''}" data-sort-jc="${c.k}"
+      aria-sort="${act ? (dir === 1 ? 'ascending' : 'descending') : 'none'}">${c.t}${act ? `<span class="arrow">${dir === 1 ? '↑' : '↓'}</span>` : ''}</th>`;
+  }).join('');
+  const linhas = lista.map((g) => `<tr><td class="name">${esc(g.rot)} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>${M.celulas(g.man ? { ...g.man, c2: g.c2, c3: g.c3 } : null)}</tr>`).join('');
+  return `<div class="tw"><table class="box">
+    <thead><tr>${cab}</tr></thead>
+    <tbody>${linhas}${mj ? `<tr class="total"><td class="name">Total</td>${M.celulas(mj)}</tr>` : ''}</tbody>
+  </table></div>`;
+}
+
+export function cartaoHTML(t, epocaId, fid, metrica = 'pts', ordemMan = { k: 'data', dir: 1 }) {
   const a = D.statsPlantel(t).find((x) => String(x.fid) === String(fid));
   if (!a) return vazio('Jogador não encontrado', 'Este jogador não consta do plantel.');
   const jogos = D.jogosJogador(t, fid);
@@ -55,12 +97,8 @@ export function cartaoHTML(t, epocaId, fid, metrica = 'pts') {
         ${kpi('Campo %', mj ? M.pctTxt(mj.pc) : M.NADA, mj ? `${mj.jm} de ${a.j} jogos com registo` : '')}
        </div>
        <h3 class="jc-h">Registo manual · jogo a jogo</h3>
-       <div class="tw"><table class="box">
-         <thead><tr><th scope="col" class="name">Jogo</th>${M.cabecalho()}</tr></thead>
-         <tbody>${jogos.map((g) => `<tr><td class="name">${esc(g.rot)} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>${M.celulas(g.man ? { ...g.man, c2: g.c2, c3: g.c3 } : null)}</tr>`).join('')}
-         ${mj ? `<tr class="total"><td class="name">Total</td>${M.celulas(mj)}</tr>` : ''}</tbody>
-       </table></div>
-       <p class="box-leg" style="padding:6px 0 0">${M.LEGENDA}</p>`
+       <div data-jc-manual>${tabelaManualHTML(jogos, mj, ordemMan)}</div>
+       <p class="box-leg" style="padding:6px 0 0">Clica num título de coluna para ordenar; jogos sem registo ficam no fim. 2P e 3P ordenam pelos convertidos. ${M.LEGENDA}</p>`
     : '';
 
   const serie = G.serieJogador(jogos, metrica);
@@ -106,7 +144,7 @@ function desenharGrafico() {
 
 function pintar() {
   const corpo = dlg.querySelector('.jc-corpo');
-  corpo.innerHTML = cartaoHTML(estado.t, estado.epoca, estado.fid, estado.metrica);
+  corpo.innerHTML = cartaoHTML(estado.t, estado.epoca, estado.fid, estado.metrica, estado.ordemMan);
   desenharGrafico();
 }
 
@@ -131,6 +169,16 @@ function criar() {
     if (e.target === dlg) { dlg.close(); return; }
     const m = e.target.closest('[data-jc-metrica]');
     if (m) { estado.metrica = m.dataset.jcMetrica; pintar(); const n = dlg.querySelector(`[data-jc-metrica="${estado.metrica}"]`); if (n) n.focus(); return; }
+    const th = e.target.closest('[data-sort-jc]');
+    if (th) {
+      const k = th.dataset.sortJc;
+      if (estado.ordemMan.k === k) estado.ordemMan = { k, dir: -estado.ordemMan.dir };
+      else estado.ordemMan = { k, dir: k === 'data' ? 1 : -1 };
+      const alvo = dlg.querySelector('[data-jc-manual]');
+      const man = D.statsManual(estado.t);
+      if (alvo && man) alvo.innerHTML = tabelaManualHTML(D.jogosJogador(estado.t, estado.fid), man.jogador(estado.fid), estado.ordemMan);
+      return;
+    }
     if (e.target.closest('[data-jc-fechar]')) dlg.close();
   });
 
@@ -190,7 +238,7 @@ function criar() {
 
 export function abrir(t, epocaId, fid, origem = null) {
   criar();
-  estado = { t, epoca: epocaId, fid: String(fid), metrica: 'pts' };
+  estado = { t, epoca: epocaId, fid: String(fid), metrica: 'pts', ordemMan: { k: 'data', dir: 1 } };
   gatilho = origem;
   pintar();
   if (!dlg.open) dlg.showModal();
