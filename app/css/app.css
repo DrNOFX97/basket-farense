@@ -843,6 +843,12 @@ table.box tbody tr:hover td.name { background: var(--surface-2); }
   .sb-team { font-size: 14px; }
 
   .mrow { grid-template-columns: 46px 1fr auto; gap: 10px; }
+  /* Lista de jogos: V/D entre a data e o adversário, tudo numa só linha. */
+  button.mrow { grid-template-columns: 40px 22px 1fr auto; }
+  button.mrow > .mdate { order: 1; }
+  button.mrow > .pill { order: 2; }
+  button.mrow > .mopp { order: 3; }
+  button.mrow > .mscore { order: 4; }
 
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
 }
