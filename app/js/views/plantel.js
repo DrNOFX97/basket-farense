@@ -41,9 +41,24 @@ function tabela(t) {
       'Ainda não há boxscores desta equipa nesta época.');
   }
 
+  // Junta o registo manual (JT Ball Stats) ao quadro principal: serve os
+  // cartões de telemóvel e o "Ordenar por". Sem registo fica null ("–").
+  const man = D.statsManual(t);
+  for (const a of lista) {
+    const d = man ? man.jogador(a.fid) : null;
+    Object.assign(a, {
+      m: d,
+      m_res: d ? d.res : null, m_rpj: d ? d.rpj : null, m_ast: d ? d.ast : null,
+      m_rb: d ? d.rb : null, m_blq: d ? d.blq : null, m_to: d ? d.to : null, m_pc: d ? d.pc : null,
+    });
+  }
+
+  // Quem não tem valor fica sempre no fim, qualquer que seja a direção.
   const arr = [...lista].sort((x, y) => {
     const a = valor(x, ordem.k);
     const b = valor(y, ordem.k);
+    if (a === -Infinity && b !== -Infinity) return 1;
+    if (b === -Infinity && a !== -Infinity) return -1;
     if (typeof a === 'string' || typeof b === 'string') return ordem.dir * String(a).localeCompare(String(b));
     if (a === b) return y.pts - x.pts;
     return ordem.dir * (a - b);
@@ -81,7 +96,7 @@ function tabela(t) {
     <td>${soma('val')}</td><td>${soma('pm') > 0 ? '+' : ''}${soma('pm')}</td>
   </tr>`;
 
-  return `${seletorOrdem()}${cartoes(arr)}<div class="tw tw-alt"><table class="box">
+  return `${seletorOrdem(!!man)}${cartoes(arr, !!man)}<div class="tw tw-alt"><table class="box">
     <thead><tr>${cab}</tr></thead>
     <tbody>${linhas}${total}</tbody>
   </table></div>`;
@@ -151,7 +166,7 @@ function tabelaManual(t) {
 function detalheManual(t) {
   const m = D.statsManual(t);
   if (!m) return '';
-  return `<div class="head-mini" style="margin-top:22px">
+  return `<div class="man-desktop"><div class="head-mini" style="margin-top:22px">
       <h2>Detalhe registado à mão</h2>
       <span>${m.jogos} de ${m.jogados} jogos · JT Ball Stats</span>
     </div>
@@ -159,29 +174,49 @@ function detalheManual(t) {
     <p class="nota">Acumulado dos ${m.jogos} jogos com registo (de ${m.jogados} jogados). Clica num título de
     coluna para ordenar; quem não tem registo fica sempre no fim. JM = jogos com registo, RT = ressaltos
     totais, RPJ = ressaltos totais por jogo. 2P e 3P ordenam pelos convertidos. ${M.LEGENDA}
-    A Swish não regista tempos nem falhados; onde há dados oficiais valem os oficiais.</p>`;
+    A Swish não regista tempos nem falhados; onde há dados oficiais valem os oficiais.</p></div>
+    <p class="nota man-movel">Registo manual (JT Ball Stats) só de ${m.jogos} dos ${m.jogados} jogos: RT = ressaltos totais,
+    AST = assistências, RB = roubos de bola, BLQ = bloqueios, TO = perdas, Campo = % de lançamentos de campo.
+    Os convertidos vêm da Swish e os falhados do registo; "–" = sem registo. Em "Ordenar por" há estas colunas.</p>`;
 }
 
 // Em telemóvel os cabeçalhos da tabela desaparecem; este seletor faz o mesmo
 // papel que clicar numa coluna.
 const ORDENAVEIS = ['pts', 'ppg', 'mpg', 'val', 'c3', 'ft', 'nome', 'num'];
 
-function seletorOrdem() {
-  const opts = COLS.filter((c) => ORDENAVEIS.includes(c.k)).map((c) => {
-    const nome = { nome: 'Nome', num: 'Número' }[c.k] || c.t;
-    return `<option value="${c.k}" ${ordem.k === c.k ? 'selected' : ''}>${nome}</option>`;
+// Opções extra do registo manual, só nas equipas que o têm.
+const ORDENAVEIS_MAN = [
+  ['m_res', 'RT (ressaltos totais)'], ['m_rpj', 'RT por jogo'], ['m_ast', 'AST (assistências)'],
+  ['m_rb', 'RB (roubos de bola)'], ['m_blq', 'BLQ (bloqueios)'], ['m_to', 'TO (perdas de bola)'],
+  ['m_pc', 'Campo %'],
+];
+
+function seletorOrdem(comManual = false) {
+  const base = COLS.filter((c) => ORDENAVEIS.includes(c.k)).map((c) => [c.k, { nome: 'Nome', num: 'Número' }[c.k] || c.t]);
+  const opts = [...base, ...(comManual ? ORDENAVEIS_MAN : [])].map(([k, nome]) => {
+    return `<option value="${k}" ${ordem.k === k ? 'selected' : ''}>${nome}</option>`;
   }).join('');
   return `<label class="ord-m"><span>Ordenar por</span>
     <select class="select" data-ordenar>${opts}</select></label>`;
 }
 
-function cartoes(arr) {
+// Linhas do registo manual no cartão: "–" quando o jogador não tem registo.
+function linhasManual(a) {
+  const d = a.m;
+  const n = (v) => (d ? v : M.NADA);
+  const cx = (c, tt) => (d && tt ? `${c}/${tt}` : M.NADA);
+  return `<span class="pdet">RT ${n(d && d.res)} · AST ${n(d && d.ast)} · RB ${n(d && d.rb)} · BLQ ${n(d && d.blq)} · TO ${n(d && d.to)}</span>
+      <span class="pdet">2P ${cx(d && d.c2, d && d.t2)} · 3P ${cx(d && d.c3, d && d.t3)} · Campo ${d ? M.pctTxt(d.pc) : M.NADA}</span>`;
+}
+
+function cartoes(arr, comManual = false) {
   return `<ul class="cards-m">${arr.map((a) => `<li class="pcard">
     <span class="pnum">${esc(a.num ?? '—')}</span>
     <div class="pmain">
       <strong>${jogadorBtn(a.fid, a.nome, a.foto, '')}</strong>
       <span>${a.j} J · ${F.mmss(a.mpg)} min · ${F.num(a.ppg, 1)} ppj</span>
       <span class="pdet">2P ${a.c2} · 3P ${a.c3} · LL ${a.cll}/${a.tll}</span>
+      ${comManual ? linhasManual(a) : ''}
     </div>
     <div class="ppts"><b>${a.pts}</b><span>PTS</span></div>
   </li>`).join('')}</ul>`;

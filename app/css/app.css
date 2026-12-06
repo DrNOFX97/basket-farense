@@ -843,6 +843,8 @@ table.box tbody tr:hover td.name { background: var(--surface-2); }
   .sb-team { font-size: 14px; }
 
   .mrow { grid-template-columns: 46px 1fr auto; gap: 10px; }
+  /* Plantel: o detalhe manual vai dentro dos cartões; a tabela separada só no desktop. */
+  .man-desktop { display: none; }
   /* Lista de jogos: V/D entre a data e o adversário, tudo numa só linha. */
   button.mrow { grid-template-columns: 40px 22px 1fr auto; }
   button.mrow > .mdate { order: 1; }
@@ -911,9 +913,11 @@ table.box tbody tr:hover td.name { background: var(--surface-2); }
 /* Listas em cards (jogadores, classificação): só em telemóvel, no lugar das
    tabelas largas. Estilo de lista agrupada do iOS. */
 .cards-m, .ord-m { display: none; }
+.man-movel { display: none; }
 
 @media (max-width: 767px) {
   .tw-alt { display: none; }
+  .man-movel { display: block; }
   .cards-m { display: block; list-style: none; margin: 0; padding: 0; }
   .ord-m {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
