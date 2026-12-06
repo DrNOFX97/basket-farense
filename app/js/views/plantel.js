@@ -89,34 +89,77 @@ function tabela(t) {
 
 // Detalhe registado à mão (JT Ball Stats): só existe nos jogos transcritos,
 // por isso as médias e percentagens são desses jogos e vem sempre avisado.
-// Jogador sem registo: "–".
-function detalheManual(t) {
+// Jogador sem registo: "–". Ordenável por coluna, como o quadro principal.
+let ordemMan = { k: 'rpj', dir: -1 };
+
+const COLS_MAN = [
+  { k: 'num', t: '#', cls: 'pos' },
+  { k: 'nome', t: 'Jogador', cls: 'name' },
+  { k: 'jm', t: 'JM' },
+  { k: 'rpj', t: 'RPJ' },
+  { k: 'res', t: 'RT' },
+  { k: 'ast', t: 'AST' },
+  { k: 'rb', t: 'RB' },
+  { k: 'blq', t: 'BLQ' },
+  { k: 'to', t: 'TO' },
+  { k: 'c2', t: '2P' },
+  { k: 'c3', t: '3P' },
+  { k: 'pc', t: 'Campo%' },
+];
+
+// Quem não tem registo fica sempre no fim, qualquer que seja a direção.
+function valorMan(x, k) {
+  if (k === 'nome') return (x.a.nome || '').toLowerCase();
+  if (k === 'num') return parseInt(x.a.num, 10) || 999;
+  const v = x.m ? x.m[k] : null;
+  return v === null || v === undefined ? null : v;
+}
+
+function tabelaManual(t) {
   const m = D.statsManual(t);
   if (!m) return '';
-  const utilizados = D.statsPlantel(t).filter((a) => a.j > 0);
-  const lista = utilizados.map((a) => ({ a, m: m.jogador(a.fid) }))
-    .sort((x, y) => (y.m ? y.m.rpj : -1) - (x.m ? x.m.rpj : -1) || y.a.pts - x.a.pts);
-  const celula = (d) => (d ? M.celulas(d) : M.celulas(null));
+  const lista = D.statsPlantel(t).filter((a) => a.j > 0).map((a) => ({ a, m: m.jogador(a.fid) }));
+  const { k, dir } = ordemMan;
+  lista.sort((x, y) => {
+    const vx = valorMan(x, k); const vy = valorMan(y, k);
+    if (vx === null && vy === null) return y.a.pts - x.a.pts;
+    if (vx === null) return 1;
+    if (vy === null) return -1;
+    if (typeof vx === 'string') return dir * vx.localeCompare(vy);
+    return vx === vy ? y.a.pts - x.a.pts : dir * (vx - vy);
+  });
+
+  const cab = COLS_MAN.map((c) => {
+    const act = ordemMan.k === c.k;
+    return `<th scope="col" class="sortable ${act ? 'act' : ''} ${c.cls || ''}" data-sort-man="${c.k}"
+      aria-sort="${act ? (dir === 1 ? 'ascending' : 'descending') : 'none'}">${c.t}${act ? `<span class="arrow">${dir === 1 ? '↑' : '↓'}</span>` : ''}</th>`;
+  }).join('');
   const linhas = lista.map(({ a, m: d }) => `<tr>
     <td class="pos">${esc(a.num ?? '—')}</td>
     <td class="name">${jogadorBtn(a.fid, a.nome, a.foto)}</td>
-    <td>${d ? d.jm : M.NADA}</td><td>${d ? F.num(d.rpj, 1) : M.NADA}</td>${celula(d)}
+    <td>${d ? d.jm : M.NADA}</td><td>${d ? F.num(d.rpj, 1) : M.NADA}</td>${M.celulas(d)}
   </tr>`).join('');
   const e = m.equipa;
   const total = `<tr class="total"><td class="pos"></td><td class="name">Total</td>
     <td>${m.jogos}</td><td>${F.num(e.rpj, 1)}</td>${M.celulas(e)}</tr>`;
+  return `<div class="tw"><table class="box">
+      <thead><tr>${cab}</tr></thead>
+      <tbody>${linhas}${total}</tbody>
+    </table></div>`;
+}
+
+function detalheManual(t) {
+  const m = D.statsManual(t);
+  if (!m) return '';
   return `<div class="head-mini" style="margin-top:22px">
       <h2>Detalhe registado à mão</h2>
       <span>${m.jogos} de ${m.jogados} jogos · JT Ball Stats</span>
     </div>
-    <section class="card"><div class="tw tw-alt"><table class="box">
-      <thead><tr><th scope="col" class="pos">#</th><th scope="col" class="name">Jogador</th>
-        <th scope="col">JM</th><th scope="col">RPJ</th>${M.cabecalho()}</tr></thead>
-      <tbody>${linhas}${total}</tbody>
-    </table></div></section>
-    <p class="nota">Acumulado dos ${m.jogos} jogos com registo (de ${m.jogados} jogados). JM = jogos com
-    registo, RT = ressaltos totais, RPJ = ressaltos totais por jogo. ${M.LEGENDA} A Swish não regista tempos nem falhados;
-    onde há dados oficiais valem os oficiais.</p>`;
+    <section class="card" id="tabela-manual">${tabelaManual(t)}</section>
+    <p class="nota">Acumulado dos ${m.jogos} jogos com registo (de ${m.jogados} jogados). Clica num título de
+    coluna para ordenar; quem não tem registo fica sempre no fim. JM = jogos com registo, RT = ressaltos
+    totais, RPJ = ressaltos totais por jogo. 2P e 3P ordenam pelos convertidos. ${M.LEGENDA}
+    A Swish não regista tempos nem falhados; onde há dados oficiais valem os oficiais.</p>`;
 }
 
 // Em telemóvel os cabeçalhos da tabela desaparecem; este seletor faz o mesmo
@@ -149,6 +192,7 @@ export default {
     if (equipaAtual !== t.id) {
       equipaAtual = t.id;
       ordem = { k: 'pts', dir: -1 };
+      ordemMan = { k: 'rpj', dir: -1 };
     }
     const n = D.statsPlantel(t).filter((a) => a.j > 0).length;
 
@@ -166,6 +210,18 @@ export default {
   },
 
   mount(root, t) {
+    const man = root.querySelector('#tabela-manual');
+    if (man) {
+      man.addEventListener('click', (e) => {
+        const th = e.target.closest('[data-sort-man]');
+        if (!th || !man.contains(th)) return;
+        const k = th.dataset.sortMan;
+        if (ordemMan.k === k) ordemMan.dir *= -1;
+        else ordemMan = { k, dir: k === 'nome' || k === 'num' ? 1 : -1 };
+        man.innerHTML = tabelaManual(t);
+      });
+    }
+
     const alvo = root.querySelector('#tabela-plantel');
     if (!alvo) return;
 

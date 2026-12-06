@@ -167,7 +167,7 @@ function manualJogoAJogo(t) {
   const total = `<tr class="total"><td class="name">Total acumulado (${m.jogos} jogos)</td><td></td>${M.celulas(m.equipa)}</tr>`;
   const media = `<tr class="total"><td class="name">Média por jogo</td><td></td>${[m.equipa.res, m.equipa.ast, m.equipa.rb, m.equipa.blq, m.equipa.to]
     .map((v) => `<td>${F.num(v / m.jogos, 1)}</td>`).join('')}<td>${M.NADA}</td><td>${M.NADA}</td><td>${M.NADA}</td></tr>`;
-  return card('Equipa jogo a jogo · registo manual', `<div class="tw tw-alt"><table class="box">
+  return card('Equipa jogo a jogo · registo manual', `<div class="tw"><table class="box">
     <thead><tr><th scope="col" class="name">Jogo</th><th scope="col" title="Vitória ou derrota">V/D</th>${M.cabecalho()}</tr></thead>
     <tbody>${linhas}${total}${media}</tbody></table></div>
     <p class="nota" style="padding:0 16px 14px">${M.LEGENDA}</p>`, `<span class="side">${m.jogos} de ${m.jogados} jogos</span>`);

@@ -55,7 +55,7 @@ export function cartaoHTML(t, epocaId, fid, metrica = 'pts') {
         ${kpi('Campo %', mj ? M.pctTxt(mj.pc) : M.NADA, mj ? `${mj.jm} de ${a.j} jogos com registo` : '')}
        </div>
        <h3 class="jc-h">Registo manual · jogo a jogo</h3>
-       <div class="tw tw-alt"><table class="box">
+       <div class="tw"><table class="box">
          <thead><tr><th scope="col" class="name">Jogo</th>${M.cabecalho()}</tr></thead>
          <tbody>${jogos.map((g) => `<tr><td class="name">${esc(g.rot)} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>${M.celulas(g.man ? { ...g.man, c2: g.c2, c3: g.c3 } : null)}</tr>`).join('')}
          ${mj ? `<tr class="total"><td class="name">Total</td>${M.celulas(mj)}</tr>` : ''}</tbody>
