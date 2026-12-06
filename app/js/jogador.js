@@ -6,6 +6,7 @@
 import * as D from './data.js';
 import * as F from './format.js';
 import * as G from './charts.js';
+import * as M from './manual.js';
 import { esc, avatar, vazio } from './ui.js';
 
 const METRICAS = [['pts', 'Pontos'], ['val', 'Valorização'], ['min', 'Minutos'], ['ft', 'Faltas']];
@@ -37,6 +38,31 @@ export function cartaoHTML(t, epocaId, fid, metrica = 'pts') {
       </div>`
     : '<div class="empty"><b>Ainda sem jogos</b>Está inscrito, mas ainda não consta de nenhum boxscore.</div>';
 
+  // Registo manual (JT Ball Stats): acumulado e jogo a jogo; "–" sem registo.
+  const man = D.statsManual(t);
+  const mj = man ? man.jogador(fid) : null;
+  const v = (x) => (mj ? x : M.NADA);
+  const manualKpis = man && a.j
+    ? `<h3 class="jc-h">Registo manual · acumulado</h3>
+       <div class="kpis kpis-sm">
+        ${kpi('Ressaltos', v(mj && mj.res), mj ? `${F.num(mj.rpj, 1)} por jogo` : 'sem registo')}
+        ${kpi('Assistências', v(mj && mj.ast), mj ? `${F.num(mj.apj, 1)} por jogo` : '')}
+        ${kpi('Roubos de bola', v(mj && mj.rb), mj ? `${F.num(mj.rbpj, 1)} por jogo` : '')}
+        ${kpi('Bloqueios', v(mj && mj.blq), mj ? `${F.num(mj.bpj, 1)} por jogo` : '')}
+        ${kpi('Perdas de bola', v(mj && mj.to), mj ? `${F.num(mj.topj, 1)} por jogo` : '')}
+        ${kpi('2 pontos', mj && mj.t2 ? `${mj.c2}/${mj.t2}` : M.NADA, mj ? M.pctTxt(mj.p2) : '')}
+        ${kpi('3 pontos', mj && mj.t3 ? `${mj.c3}/${mj.t3}` : M.NADA, mj ? M.pctTxt(mj.p3) : '')}
+        ${kpi('Campo %', mj ? M.pctTxt(mj.pc) : M.NADA, mj ? `${mj.jm} de ${a.j} jogos com registo` : '')}
+       </div>
+       <h3 class="jc-h">Registo manual · jogo a jogo</h3>
+       <div class="tw tw-alt"><table class="box">
+         <thead><tr><th scope="col" class="name">Jogo</th>${M.cabecalho()}</tr></thead>
+         <tbody>${jogos.map((g) => `<tr><td class="name">${esc(g.rot)} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>${M.celulas(g.man ? { ...g.man, c2: g.c2, c3: g.c3 } : null)}</tr>`).join('')}
+         ${mj ? `<tr class="total"><td class="name">Total</td>${M.celulas(mj)}</tr>` : ''}</tbody>
+       </table></div>
+       <p class="box-leg" style="padding:6px 0 0">${M.LEGENDA}</p>`
+    : '';
+
   const serie = G.serieJogador(jogos, metrica);
   const grafico = jogos.length
     ? `<h3 class="jc-h">Jogo a jogo</h3>
@@ -64,6 +90,7 @@ export function cartaoHTML(t, epocaId, fid, metrica = 'pts') {
       </div>
     </div>
     ${kpis}
+    ${manualKpis}
     ${grafico}
     <p class="nota" style="margin:14px 0 0">2 e 3 pontos são só convertidos: a fonte não regista falhados de campo.</p>`;
 }

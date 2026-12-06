@@ -80,13 +80,13 @@ export function cabecalhoBox(nome, lado) {
 const CABECALHO_MANUAL = (lado) => [
   th(lado, 'ro', 'RO', 'Ressaltos ofensivos (manual)'),
   th(lado, 'rd', 'RD', 'Ressaltos defensivos (manual)'),
-  th(lado, 'res', 'RES', 'Ressaltos totais (manual)'),
+  th(lado, 'res', 'RT', 'Ressaltos totais (manual)'),
   th(lado, 'ast', 'AST', 'Assistências (manual)'),
   th(lado, 'rb', 'RB', 'Roubos de bola (manual)'),
   th(lado, 'blq', 'BLQ', 'Bloqueios (manual)'),
   th(lado, 'to', 'TO', 'Perdas de bola (manual)'),
 ].join('');
-const LEGENDA_MANUAL = `<p class="box-leg"><b>RO / RD / RES</b> ressaltos ofensivos / defensivos / totais · <b>AST</b> assistências · <b>RB</b> roubos de bola · <b>BLQ</b> bloqueios · <b>TO</b> perdas de bola. <b>2P / 3P</b> com barra são convertidos/tentados (os tentados vêm do registo manual). Estas colunas vêm de estatísticas registadas manualmente, não são dados oficiais; onde há dados oficiais, valem os oficiais.</p>`;
+const LEGENDA_MANUAL = `<p class="box-leg"><b>RO / RD / RT</b> ressaltos ofensivos / defensivos / totais · <b>AST</b> assistências · <b>RB</b> roubos de bola · <b>BLQ</b> bloqueios · <b>TO</b> perdas de bola. <b>2P / 3P</b> com barra são convertidos/tentados (os tentados vêm do registo manual). Estas colunas vêm de estatísticas registadas manualmente, não são dados oficiais; onde há dados oficiais, valem os oficiais.</p>`;
 const MAN = ['ro', 'rd', 'res', 'ast', 'rb', 'blq', 'to'];
 
 // Convertidos (Swish) e, quando há falhados manuais, convertidos/tentados.

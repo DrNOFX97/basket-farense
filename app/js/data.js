@@ -273,6 +273,77 @@ export function statsPlantel(t) {
   return lista;
 }
 
+// Estatísticas registadas à mão (JT Ball Stats, campo `man` de cada jogador).
+// A Swish vence sempre: convertidos e pontos vêm dela; do manual entram só
+// falhados, ressaltos, assistências, roubos, bloqueios e perdas. Tudo o que não
+// tem registo fica null (a interface mostra "–"), nunca 0.
+const novoMan = () => ({ jm: 0, pts: 0, c2: 0, f2: 0, c3: 0, f3: 0, res: 0, ast: 0, rb: 0, blq: 0, to: 0 });
+
+function acumularMan(a, p) {
+  a.jm += 1;
+  a.pts += p.pts || 0;
+  a.c2 += p.c2 || 0; a.c3 += p.c3 || 0;
+  a.f2 += p.man.f2 || 0; a.f3 += p.man.f3 || 0;
+  for (const k of ['res', 'ast', 'rb', 'blq', 'to']) a[k] += p.man[k] || 0;
+}
+
+// Percentagens e médias a partir dos totais acumulados (null sem jogos/tentativas).
+export function derivadasMan(a) {
+  if (!a || !a.jm) return null;
+  const pct = (c, f) => (c + f ? c / (c + f) : null);
+  return {
+    ...a,
+    rpj: a.res / a.jm, apj: a.ast / a.jm, rbpj: a.rb / a.jm, bpj: a.blq / a.jm, topj: a.to / a.jm,
+    t2: a.c2 + a.f2, t3: a.c3 + a.f3,
+    p2: pct(a.c2, a.f2), p3: pct(a.c3, a.f3), pc: pct(a.c2 + a.c3, a.f2 + a.f3),
+  };
+}
+
+// Totais da equipa num jogo com dados manuais; null se o jogo não os tem.
+export function manualJogo(t, j) {
+  if (!j || !j.detalhe || !j.jogadores) return null;
+  const lado = String(j.casaFid) === String(t.teamFid) ? 'casa' : 'fora';
+  const a = novoMan();
+  for (const p of j.jogadores[lado] || []) if (p.man) acumularMan(a, p);
+  if (!a.jm) return null;
+  return { ...a, t2: a.c2 + a.f2, t3: a.c3 + a.f3 };
+}
+
+// Modelo completo para as vistas: por jogador (acumulado), da equipa (acumulado)
+// e jogo a jogo. null se a equipa não tem nenhum jogo com dados manuais.
+export function statsManual(t) {
+  const porJogo = [];
+  const equipa = novoMan();
+  const jogadores = new Map();
+  for (const j of t.jogos) {
+    if (!j.jogado) continue;
+    const m = manualJogo(t, j);
+    porJogo.push({
+      fid: j.fid, data: j.data, jornada: j.jornada, emCasa: j.emCasa,
+      adv: j.emCasa ? j.fora : j.casa, resultado: j.resultado, man: m,
+    });
+    if (!m) continue;
+    const lado = String(j.casaFid) === String(t.teamFid) ? 'casa' : 'fora';
+    for (const p of j.jogadores[lado] || []) {
+      if (!p.man) continue;
+      acumularMan(equipa, p);
+      let a = jogadores.get(String(p.fid));
+      if (!a) { a = novoMan(); jogadores.set(String(p.fid), a); }
+      acumularMan(a, p);
+    }
+  }
+  const jogos = porJogo.filter((g) => g.man).length;
+  if (!jogos) return null;
+  porJogo.sort((x, y) => String(x.data).localeCompare(String(y.data)));
+  return {
+    jogos,
+    jogados: porJogo.length,
+    porJogo,
+    equipa: { ...derivadasMan({ ...equipa, jm: jogos }), jm: jogos },
+    jogador: (fid) => derivadasMan(jogadores.get(String(fid))),
+  };
+}
+
 // Totais de uma equipa num jogo, a partir do boxscore.
 export function totaisJogo(lista) {
   const t = { pts: 0, c2: 0, f2: 0, c3: 0, f3: 0, cll: 0, fll: 0, ft: 0, fr: 0, val: 0, pm: 0, min: 0 };
@@ -378,6 +449,7 @@ export function jogosJogador(t, fid) {
       adv: emCasa ? j.fora : j.casa, resultado: j.resultado,
       pts: p.pts || 0, val: p.val || 0, min: p.min || 0, ft: p.ft || 0,
       cll: p.cll || 0, fll: p.fll || 0, c2: p.c2 || 0, c3: p.c3 || 0,
+      man: p.man || null,
     });
   }
   out.sort((a, b) => String(a.data).localeCompare(String(b.data)));

@@ -1,6 +1,7 @@
 import * as F from '../format.js';
 import * as D from '../data.js';
 import * as G from '../charts.js';
+import * as M from '../manual.js';
 import { esc, pill, card, vazio, barra, logo, avatar, eqLink } from '../ui.js';
 
 function parciais(j) {
@@ -114,6 +115,10 @@ function numeros(t) {
   const d = a.losses ?? r.d ?? 0;
   const pct = (x) => (x === null ? '—' : `${F.num(x * 100, 0)}%`);
 
+  const man = D.statsManual(t);
+  const e = man && man.equipa;
+  const tot = (k) => (e ? e[k] : M.NADA);
+  const por = (k) => (e ? F.num(e[k], 1) : M.NADA);
   const kpis = [
     ['Jogos', jogos],
     ['Vitórias', v],
@@ -127,6 +132,15 @@ function numeros(t) {
     ['Faltas/jogo', a.foulsAVG != null ? F.num(a.foulsAVG, 1) : '—'],
     ['Valorização', tt.val || '—'],
     ['Com boxscore', `${tt.boxscores}/${tt.jogados}`],
+    ['Ressaltos', tot('res')],
+    ['Ressaltos/jogo', por('rpj')],
+    ['Assistências', tot('ast')],
+    ['Roubos de bola', tot('rb')],
+    ['Bloqueios', tot('blq')],
+    ['Perdas de bola', tot('to')],
+    ['2 pontos %', e ? M.pctTxt(e.p2) : M.NADA],
+    ['3 pontos %', e ? M.pctTxt(e.p3) : M.NADA],
+    ['Campo %', e ? M.pctTxt(e.pc) : M.NADA],
   ];
 
   return card('A época em números', `
@@ -137,8 +151,26 @@ function numeros(t) {
       <p class="nota">A plataforma regista os lançamentos de campo apenas quando são
       convertidos: não existem falhados de 2 ou 3 pontos na fonte, por isso não há
       percentagem possível. Os lances livres, esses, estão completos.
-      Ressaltos, assistências, roubos e desarmes também não são preenchidos.</p>
+      Ressaltos, assistências, roubos, bloqueios, perdas e falhados vêm do registo
+      manual (JT Ball Stats)${man ? ` e contam só ${man.jogos} de ${man.jogados} jogos` : ''};
+      "–" = sem registo.</p>
     </div>`);
+}
+
+// Equipa jogo a jogo e total acumulado, a partir dos registos manuais.
+function manualJogoAJogo(t) {
+  const m = D.statsManual(t);
+  if (!m) return '';
+  const linhas = m.porJogo.map((g) => `<tr>
+    <td class="name">${esc(F.dataCurta(g.data))} · ${g.emCasa ? '' : '@ '}${esc(g.adv)}</td>
+    <td>${esc(g.resultado || '')}</td>${M.celulas(g.man)}</tr>`).join('');
+  const total = `<tr class="total"><td class="name">Total acumulado (${m.jogos} jogos)</td><td></td>${M.celulas(m.equipa)}</tr>`;
+  const media = `<tr class="total"><td class="name">Média por jogo</td><td></td>${[m.equipa.res, m.equipa.ast, m.equipa.rb, m.equipa.blq, m.equipa.to]
+    .map((v) => `<td>${F.num(v / m.jogos, 1)}</td>`).join('')}<td>${M.NADA}</td><td>${M.NADA}</td><td>${M.NADA}</td></tr>`;
+  return card('Equipa jogo a jogo · registo manual', `<div class="tw tw-alt"><table class="box">
+    <thead><tr><th scope="col" class="name">Jogo</th><th scope="col" title="Vitória ou derrota">V/D</th>${M.cabecalho()}</tr></thead>
+    <tbody>${linhas}${total}${media}</tbody></table></div>
+    <p class="nota" style="padding:0 16px 14px">${M.LEGENDA}</p>`, `<span class="side">${m.jogos} de ${m.jogados} jogos</span>`);
 }
 
 function graficoPontos(t) {
@@ -171,6 +203,7 @@ export default {
         ${marcadores(t)}
       </div>
       <div style="margin-top:14px">${numeros(t)}</div>
+      <div style="margin-top:14px">${manualJogoAJogo(t)}</div>
       <div style="margin-top:14px">${graficoPontos(t)}</div>`;
   },
 

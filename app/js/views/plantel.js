@@ -1,6 +1,7 @@
 import * as F from '../format.js';
 import * as D from '../data.js';
 import { esc, card, vazio, jogadorBtn } from '../ui.js';
+import * as M from '../manual.js';
 
 let ordem = { k: 'pts', dir: -1 };
 let equipaAtual = null;
@@ -86,6 +87,38 @@ function tabela(t) {
   </table></div>`;
 }
 
+// Detalhe registado à mão (JT Ball Stats): só existe nos jogos transcritos,
+// por isso as médias e percentagens são desses jogos e vem sempre avisado.
+// Jogador sem registo: "–".
+function detalheManual(t) {
+  const m = D.statsManual(t);
+  if (!m) return '';
+  const utilizados = D.statsPlantel(t).filter((a) => a.j > 0);
+  const lista = utilizados.map((a) => ({ a, m: m.jogador(a.fid) }))
+    .sort((x, y) => (y.m ? y.m.rpj : -1) - (x.m ? x.m.rpj : -1) || y.a.pts - x.a.pts);
+  const celula = (d) => (d ? M.celulas(d) : M.celulas(null));
+  const linhas = lista.map(({ a, m: d }) => `<tr>
+    <td class="pos">${esc(a.num ?? '—')}</td>
+    <td class="name">${jogadorBtn(a.fid, a.nome, a.foto)}</td>
+    <td>${d ? d.jm : M.NADA}</td><td>${d ? F.num(d.rpj, 1) : M.NADA}</td>${celula(d)}
+  </tr>`).join('');
+  const e = m.equipa;
+  const total = `<tr class="total"><td class="pos"></td><td class="name">Total</td>
+    <td>${m.jogos}</td><td>${F.num(e.rpj, 1)}</td>${M.celulas(e)}</tr>`;
+  return `<div class="head-mini" style="margin-top:22px">
+      <h2>Detalhe registado à mão</h2>
+      <span>${m.jogos} de ${m.jogados} jogos · JT Ball Stats</span>
+    </div>
+    <section class="card"><div class="tw tw-alt"><table class="box">
+      <thead><tr><th scope="col" class="pos">#</th><th scope="col" class="name">Jogador</th>
+        <th scope="col">JM</th><th scope="col">RPJ</th>${M.cabecalho()}</tr></thead>
+      <tbody>${linhas}${total}</tbody>
+    </table></div></section>
+    <p class="nota">Acumulado dos ${m.jogos} jogos com registo (de ${m.jogados} jogados). JM = jogos com
+    registo, RT = ressaltos totais, RPJ = ressaltos totais por jogo. ${M.LEGENDA} A Swish não regista tempos nem falhados;
+    onde há dados oficiais valem os oficiais.</p>`;
+}
+
 // Em telemóvel os cabeçalhos da tabela desaparecem; este seletor faz o mesmo
 // papel que clicar numa coluna.
 const ORDENAVEIS = ['pts', 'ppg', 'mpg', 'val', 'c3', 'ft', 'nome', 'num'];
@@ -125,6 +158,7 @@ export default {
         <span>${n} jogadores utilizados · ${t.plantel.length} inscritos</span>
       </div>
       <section class="card" id="tabela-plantel">${tabela(t)}</section>
+      ${detalheManual(t)}
       <p class="nota">MIN em minutos:segundos por jogo. PPJ = pontos por jogo.
       2P e 3P são apenas convertidos — a fonte não regista falhados de campo.
       LL mostra convertidos/tentados. VAL = valorização FIBA.
