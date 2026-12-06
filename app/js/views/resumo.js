@@ -1,7 +1,7 @@
 import * as F from '../format.js';
 import * as D from '../data.js';
 import * as G from '../charts.js';
-import { esc, pill, card, vazio, barra, logo, avatar } from '../ui.js';
+import { esc, pill, card, vazio, barra, logo, avatar, eqLink } from '../ui.js';
 
 function parciais(j) {
   if (!j.parciais || !j.parciais.length) return '';
@@ -22,7 +22,7 @@ function cartaoProximo(t, j, mapaL) {
   return card('Próximo jogo', `
     <div class="card-b prox">
       <div class="prox-data">${esc(F.dataLonga(j.data))}</div>
-      <div class="prox-adv">${logo(mapaL.get(String(advFid)), 'tlogo-md')}${esc(adv)}</div>
+      <div class="prox-adv">${eqLink(advFid, adv, `${logo(mapaL.get(String(advFid)), 'tlogo-md')}${esc(adv)}`)}</div>
       <div class="prox-meta">
         <span class="tag">${j.emCasa ? 'Em casa' : 'Fora'}</span>
         ${j.local ? `<span class="tag tag-mut">${esc(j.local)}</span>` : ''}
@@ -47,7 +47,7 @@ function cartaoUltimo(t, j, mapaL) {
         ${pill(j.resultado)}
         <div class="res-sc">${j.meus}<i>–</i>${j.adv}</div>
       </div>
-      <div class="prox-adv prox-adv-sm">${logo(mapaL.get(String(advFid)), 'tlogo-sm')}${esc(adv)}</div>
+      <div class="prox-adv prox-adv-sm">${eqLink(advFid, adv, `${logo(mapaL.get(String(advFid)), 'tlogo-sm')}${esc(adv)}`)}</div>
       ${parciais(j)}
       <div class="prox-ver">Ver jogo →</div>
     </button>

@@ -13,6 +13,14 @@ export function pill(res) {
 }
 
 // Logo de clube. Decorativo: o nome da equipa aparece sempre ao lado.
+// Nome de equipa adversária que abre o cartão de resumo (ver equipa.js). É um
+// <span role="button"> para poder viver dentro de cartões que já são botões ou
+// ligações. "tid" indica a equipa nossa a que o jogo pertence (página inicial).
+export function eqLink(fid, nome, conteudo, tid = '') {
+  if (!fid) return conteudo;
+  return `<span class="eq-link" role="button" tabindex="0" data-equipa="${esc(fid)}"${tid ? ` data-t="${esc(tid)}"` : ''} aria-haspopup="dialog" title="Ver o resumo de ${esc(nome)}">${conteudo}</span>`;
+}
+
 export function logo(src, classe = '') {
   if (!src) return '';
   return `<img class="tlogo${classe ? ` ${classe}` : ''}" src="${esc(src)}" alt="" width="20" height="20" loading="lazy" decoding="async">`;

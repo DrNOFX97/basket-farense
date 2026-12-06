@@ -1,7 +1,7 @@
 import * as F from '../format.js';
 import * as D from '../data.js';
 import * as P from '../painel.js';
-import { esc, card, vazio, linhaCmp, logo, jogadorBtn } from '../ui.js';
+import { esc, card, vazio, linhaCmp, logo, jogadorBtn, eqLink } from '../ui.js';
 
 const TIPO = {
   FOUL: 'Falta',
@@ -33,6 +33,15 @@ function accaoTexto(a) {
   return { txt: TIPO[code] || code, cls: '' };
 }
 
+// Logo e nome de uma equipa do placar; a adversária abre o cartão de resumo.
+export function nomeSb(j, lado, mapaL) {
+  const fid = lado === 'casa' ? j.casaFid : j.foraFid;
+  const nome = lado === 'casa' ? j.casa : j.fora;
+  const conteudo = `${logo(mapaL.get(String(fid)), 'tlogo-lg')}${esc(nome)}`;
+  const nossa = lado === (j.emCasa ? 'casa' : 'fora');
+  return nossa ? conteudo : eqLink(fid, nome, conteudo);
+}
+
 function placar(t, j) {
   const casaPts = j.jogado ? (j.emCasa ? j.meus : j.adv) : null;
   const foraPts = j.jogado ? (j.emCasa ? j.adv : j.meus) : null;
@@ -48,9 +57,9 @@ function placar(t, j) {
 
   return `<div class="sb">
     <div class="sb-row">
-      <div class="sb-team">${logo(mapaL.get(String(j.casaFid)), 'tlogo-lg')}${esc(j.casa)}<small>casa</small></div>
+      <div class="sb-team">${nomeSb(j, 'casa', mapaL)}<small>casa</small></div>
       <div class="sb-sc">${casaPts ?? '—'}<i>–</i>${foraPts ?? '—'}</div>
-      <div class="sb-team f">${logo(mapaL.get(String(j.foraFid)), 'tlogo-lg')}${esc(j.fora)}<small>fora</small></div>
+      <div class="sb-team f">${nomeSb(j, 'fora', mapaL)}<small>fora</small></div>
     </div>
     <div class="sb-meta">
       ${j.jogado ? `<span class="res res-${j.resultado === 'V' ? 'v' : 'd'}">${j.resultado === 'V' ? 'Vitória' : 'Derrota'}</span>` : ''}

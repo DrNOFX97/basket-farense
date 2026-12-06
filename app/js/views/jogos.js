@@ -1,6 +1,6 @@
 import * as F from '../format.js';
 import * as D from '../data.js';
-import { esc, pill, card, vazio, logo } from '../ui.js';
+import { esc, pill, card, vazio, logo, eqLink } from '../ui.js';
 
 let filtro = 'todos';
 let equipaAtual = null;
@@ -22,7 +22,7 @@ function linha(j, mapaL) {
   return `<button class="mrow" data-jogo="${esc(j.fid)}" type="button">
     <div class="mdate"><b>${F.dia(j.data)}</b>${F.mes(j.data)}</div>
     <div class="mopp">
-      <b class="mteam">${logo(mapaL.get(String(advFid)), 'tlogo-sm')}<span>${esc(adv)}</span></b>
+      <b class="mteam">${eqLink(advFid, adv, `${logo(mapaL.get(String(advFid)), 'tlogo-sm')}<span>${esc(adv)}</span>`)}</b>
       <span>${j.emCasa ? 'Casa' : 'Fora'}${j.jornada ? ' · ' + esc(j.jornada) : ''}</span>
     </div>
     <div class="mscore ${j.jogado ? '' : 'dim'}">${marcador}</div>

@@ -560,6 +560,7 @@ function ligarShell() {
   });
 
   document.getElementById('conteudo').addEventListener('click', (e) => {
+    if (e.target.closest('[data-equipa]')) return; // abre o cartão da equipa, não o jogo
     const b = e.target.closest('[data-jogo]');
     if (!b) return;
     const p = parse();

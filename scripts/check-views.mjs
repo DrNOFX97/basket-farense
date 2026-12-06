@@ -214,6 +214,20 @@ if (fs.existsSync(FICH_ADV)) {
   }
 }
 
+// Cada adversário de cada jogo tem de abrir um cartão com dados (não "não encontrada").
+for (const ep of dados.epocas) {
+  for (const t of ep.equipas) {
+    const sem = new Set();
+    for (const j of t.jogos) {
+      const fid = j.emCasa ? j.foraFid : j.casaFid;
+      if (!fid) { sem.add(`${j.fid} sem fid`); continue; }
+      if (/Equipa não encontrada/.test(Eq.cartaoEquipaHTML(t, ep.id, fid))) sem.add(`${j.emCasa ? j.fora : j.casa} (${fid})`);
+    }
+    testes += 1;
+    if (sem.size) console.log(`  aviso ${ep.id}/${t.id}: adversário sem cartão: ${[...sem].join(', ')}`);
+  }
+}
+
 // A vista da API lê localStorage, que fora do browser não existe: tem de aguentar.
 globalThis.location = { origin: 'https://exemplo.test' };
 verificar('api', api.render());

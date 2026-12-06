@@ -2,7 +2,7 @@ import * as F from '../format.js';
 import * as D from '../data.js';
 import * as P from '../painel.js';
 import { esc, card, logo } from '../ui.js';
-import { marcadores, porPeriodo, tabelaBox, cabecalhoBox } from './jogo.js';
+import { marcadores, porPeriodo, tabelaBox, cabecalhoBox, nomeSb } from './jogo.js';
 
 let timer = null;
 let vivo = false;
@@ -44,9 +44,9 @@ function placar(j, mapaL) {
   const live = j.status === 'LIVE';
   return `<div class="sb">
     <div class="sb-row">
-      <div class="sb-team">${logo(mapaL.get(String(j.casaFid)), 'tlogo-lg')}${esc(j.casa)}<small>casa</small></div>
+      <div class="sb-team">${nomeSb(j, 'casa', mapaL)}<small>casa</small></div>
       <div class="sb-sc">${casa ?? 0}<i>–</i>${fora ?? 0}</div>
-      <div class="sb-team f">${logo(mapaL.get(String(j.foraFid)), 'tlogo-lg')}${esc(j.fora)}<small>fora</small></div>
+      <div class="sb-team f">${nomeSb(j, 'fora', mapaL)}<small>fora</small></div>
     </div>
     <div class="sb-meta">
       ${live

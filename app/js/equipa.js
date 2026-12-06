@@ -121,6 +121,14 @@ export function ligar(obterContexto) {
     if (!b) return;
     e.preventDefault();
     const { ep, t } = obterContexto();
-    abrir(t, ep.id, b.dataset.equipa, b);
+    // Na página inicial o jogo pertence a um escalão que não é o da rota.
+    const tj = (b.dataset.t && D.equipa(ep.id, b.dataset.t)) || t;
+    abrir(tj, ep.id, b.dataset.equipa, b);
+  });
+  // Os <span role="button"> não ativam com Enter/Espaço por si.
+  document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches || !e.target.matches('.eq-link')) return;
+    e.preventDefault();
+    e.target.click();
   });
 }
