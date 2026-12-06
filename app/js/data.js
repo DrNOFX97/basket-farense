@@ -193,6 +193,26 @@ export function forma(t, n = 5) {
   return realizados(t).slice(-n);
 }
 
+// Jogo acabado que o JSON ainda não tem (ou tem a meio, como LIVE com parciais):
+// completa-o em memória com o que o /api/live devolveu em "terminados"
+// (resultado, parciais, boxscore, ações). Devolve true se mudou alguma coisa.
+export function fecharComDireto(ep, l) {
+  if (!l || l.status !== 'CLOSED') return false;
+  const t = equipa(ep.id, l.equipa && l.equipa.id) || equipaPorFid(ep.id, l.equipa && l.equipa.teamFid);
+  const j = t && jogo(t, l.fid);
+  if (!j || j.estado === 'CLOSED') return false;
+  const [pc, pf] = l.pontos || [0, 0];
+  Object.assign(j, {
+    estado: 'CLOSED', jogado: true,
+    meus: j.emCasa ? pc : pf, adv: j.emCasa ? pf : pc,
+    parciais: l.parciais || j.parciais, lideranca: l.lideranca || j.lideranca,
+    jogadores: l.jogadores || j.jogadores, accoes: l.accoes || j.accoes,
+    eventos: l.eventos || j.eventos, detalhe: true,
+  });
+  j.resultado = j.meus > j.adv ? 'V' : 'D';
+  return true;
+}
+
 export function jogo(t, fid) {
   return t.jogos.find((j) => String(j.fid) === String(fid)) || null;
 }

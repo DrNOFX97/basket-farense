@@ -54,25 +54,6 @@ function ultimos(ep) {
     : vazio('Ainda sem jogos', 'Nenhum escalão disputou jogos nesta época.'));
 }
 
-// Jogo acabado que o JSON ainda não tem: completa-o em memória com o que o
-// /api/live devolveu (resultado, boxscore, ações), como a vista do jogo faz.
-// Devolve true se mudou alguma coisa.
-function fecharComDireto(ep, l) {
-  const t = D.equipa(ep.id, l.equipa && l.equipa.id) || D.equipaPorFid(ep.id, l.equipa && l.equipa.teamFid);
-  const j = t && D.jogo(t, l.fid);
-  if (!j || j.jogado) return false;
-  const [pc, pf] = l.pontos || [0, 0];
-  Object.assign(j, {
-    estado: 'CLOSED', jogado: true,
-    meus: j.emCasa ? pc : pf, adv: j.emCasa ? pf : pc,
-    parciais: l.parciais || j.parciais, lideranca: l.lideranca || j.lideranca,
-    jogadores: l.jogadores || j.jogadores, accoes: l.accoes || j.accoes,
-    eventos: l.eventos || j.eventos, detalhe: true,
-  });
-  j.resultado = j.meus > j.adv ? 'V' : 'D';
-  return true;
-}
-
 export default {
   render(ep) {
     return `
@@ -101,7 +82,7 @@ export default {
         // Um jogo ao vivo já tem o seu bloco: sai dos próximos jogos.
         const vivos = new Set((d.jogos || []).map((j) => String(j.fid)));
         // Acabou há pouco e o JSON ainda não o tem: passa já para os últimos resultados.
-        const mudou = (d.terminados || []).map((l) => fecharComDireto(ep, l)).some(Boolean);
+        const mudou = (d.terminados || []).map((l) => D.fecharComDireto(ep, l)).some(Boolean);
         const chave = [...vivos].sort().join();
         if (prox && (mudou || chave !== chaveVivos)) {
           chaveVivos = chave;

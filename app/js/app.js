@@ -1,5 +1,5 @@
 import {
-  carregar, dados, epocas, epoca, equipa, arranque, posicao,
+  carregar, dados, epocas, epoca, equipa, arranque, posicao, fecharComDireto,
 } from './data.js';
 import * as F from './format.js';
 import { ligar as ligarJogador } from './jogador.js';
@@ -346,6 +346,8 @@ async function verificarLive() {
   try {
     const r = await fetch('/api/live', { cache: 'no-store' });
     const d = await r.json();
+    // Acabou há pouco e o JSON ainda não o tem: as vistas seguintes já o mostram completo.
+    for (const ep of epocas()) for (const l of d.terminados || []) fecharComDireto(ep, l);
     const n = (d.jogos || []).length;
     ponto.hidden = n === 0;
     texto.textContent = n ? `Ao vivo · ${n}` : 'Ao vivo';

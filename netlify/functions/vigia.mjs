@@ -1,5 +1,5 @@
 /**
- * Vigia — função agendada (a cada 5 min) que dispara a actualização dos dados
+ * Vigia — função agendada (a cada minuto) que dispara a actualização dos dados
  * quando um jogo acaba.
  *
  * O cron do GitHub não cumpre os 20 min, por isso o gatilho passa para aqui:
@@ -133,4 +133,4 @@ export default async () => {
   return new Response('ok', { status: 200 });
 };
 
-export const config = { schedule: '*/5 * * * *' };
+export const config = { schedule: '* * * * *' };
