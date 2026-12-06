@@ -318,11 +318,12 @@ async function jogoDetalhado(fid) {
 }
 
 // O placard da Swish só atualiza no fim de cada período; o fluxo de jogo (ações)
-// é em direto. Marcador e parciais saem da soma das ações de pontos (igual ao
+// é em direto. Marcador, parciais, período e pontos por jogador saem da soma das ações de pontos (igual ao
 // live.py e ao overlay.html). Sem ações, ficam os valores do placard.
 function pontosDoFluxo(out) {
   const tot = { casa: 0, fora: 0 };
   const per = new Map();
+  const porJog = new Map();
   let viu = false;
   for (const a of out.accoes) {
     if (a[4] !== 'POINTS' || !a[7]) continue;
@@ -333,11 +334,20 @@ function pontosDoFluxo(out) {
     tot[lado] += v;
     if (!per.has(a[0])) per.set(a[0], { casa: 0, fora: 0 });
     per.get(a[0])[lado] += v;
+    if (a[2]) porJog.set(String(a[2]), (porJog.get(String(a[2])) || 0) + v);
     viu = true;
   }
   if (!viu) return;
   out.pontos = [tot.casa, tot.fora];
   out.parciais = [...per.entries()].sort((x, y) => x[0] - y[0]).map(([p, d]) => [p, d.casa, d.fora]);
+  // Pontos por jogador (melhores marcadores) saem também das ações.
+  for (const lista of Object.values(out.jogadores)) {
+    for (const j of lista) j.pts = porJog.get(String(j.fid)) || 0;
+  }
+  // Período: um SOQ por período iniciado; sem eventos, o maior período das ações.
+  const soq = out.eventos.filter((e) => e[0] === 'SOQ').length;
+  const perAcc = Math.max(0, ...out.accoes.map((a) => a[0] || 0));
+  out.periodo = soq || perAcc || out.periodo;
 }
 
 // ------------------------------------------------------------------ refresh --

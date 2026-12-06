@@ -65,6 +65,16 @@
   .per { font-size: 1.15rem; color: var(--adv); letter-spacing: .08em; }
   .rel { font-size: 1.95rem; }
 
+  /* desconto de tempo em curso: relógio vira contagem decrescente, equipa pisca */
+  .tempo.tm .per, .tempo.tm .rel { color: var(--adv); }
+  .tempo.tm .rel { animation: pisca 1s steps(2, jump-none) infinite; }
+  .eq.em-tm::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: .3rem;
+    background: var(--adv); animation: pisca 1s steps(2, jump-none) infinite;
+  }
+  .grupo.em-tm { color: var(--adv); }
+  @keyframes pisca { 50% { opacity: .35; } }
+
   .faixa {
     display: flex; align-items: center; gap: 1.6rem; height: 2rem; padding: 0 1.1rem;
     background: var(--fundo2); border-radius: 0 0 .5rem .5rem; font-size: 1.1rem; color: var(--suave);
@@ -248,6 +258,15 @@ function analisar(j) {
       res.tm[lado] += 1;
     }
     res.porChave.set(chaveAccao(a), info);
+  }
+
+  // A Swish regista o desconto como uma única ação, sem marca de fim. Está em
+  // curso enquanto for a última ação, ignorando trocas (fazem-se durante o desconto).
+  for (let i = ord.length - 1; i >= 0; i--) {
+    if (ord[i][4] === 'SWAP') continue;
+    const lado = ord[i][4] === 'TIMEOUT' ? ladoDe(j, ord[i]) : null;
+    if (lado) res.tmCurso = { lado, chave: chaveAccao(ord[i]) };
+    break;
   }
 
   if (racha.lado && racha.pts >= RACHA_MIN) res.racha = racha;
@@ -539,8 +558,45 @@ function aplicar(j) {
 
   pintaFaixa(j, an);
   novosEventos(j, an);
+  seguirDesconto(an);
   document.body.classList.remove('vazio');
 }
+
+// ------------------------------------------------------- desconto de tempo --
+// Não há hora de fim nem hora fiável (as horas da API são locais, não se
+// convertem), por isso a contagem parte do momento em que o overlay vê o
+// desconto e acaba na primeira ação que não seja troca, ou aos 60 s.
+const DESCONTO_MS = 60000;
+let descontoAtual = null; // { chave, lado, desde }
+
+function seguirDesconto(an) {
+  const t = an.tmCurso;
+  if (!t) descontoAtual = null;
+  else if (!descontoAtual || descontoAtual.chave !== t.chave) descontoAtual = { ...t, desde: Date.now() };
+  pintaDesconto();
+}
+
+function pintaDesconto() {
+  const d = descontoAtual;
+  const resta = d ? DESCONTO_MS - (Date.now() - d.desde) : 0;
+  const ativo = !!d && resta > 0;
+  if (d && !ativo) descontoAtual = null;
+  const j = estado.ultimoJogo;
+  const bloco = document.querySelector('.tempo');
+  bloco.classList.toggle('tm', ativo);
+  $('eqC').classList.toggle('em-tm', ativo && d.lado === 'casa');
+  $('eqF').classList.toggle('em-tm', ativo && d.lado === 'fora');
+  $('tmC').classList.toggle('em-tm', ativo && d.lado === 'casa');
+  $('tmF').classList.toggle('em-tm', ativo && d.lado === 'fora');
+  if (ativo) {
+    $('per').textContent = 'TEMPO';
+    $('rel').textContent = relogio(Math.ceil(resta / 1000));
+  } else if (j) {
+    $('per').textContent = nomePeriodo(Number(j.periodo) || 1);
+    $('rel').textContent = relogio(j.relogio) || '--:--';
+  }
+}
+setInterval(pintaDesconto, 500);
 
 function esconder() {
   document.body.classList.add('vazio');

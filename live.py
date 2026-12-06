@@ -78,9 +78,9 @@ def equipas():
 
 def pontos_do_fluxo(out):
     """O placard da Swish so atualiza no fim de cada periodo; o fluxo de jogo
-    (accoes) e em direto. Marcador e parciais saem da soma das accoes de pontos
+    (accoes) e em direto. Marcador, parciais, periodo e pontos por jogador saem da soma das accoes de pontos
     (igual ao overlay.html). Sem accoes, ficam os valores do placard."""
-    tot, per = {'casa': 0, 'fora': 0}, {}
+    tot, per, por_jog = {'casa': 0, 'fora': 0}, {}, {}
     viu = False
     for a in out['accoes']:
         if a[4] != 'POINTS' or not a[7]:
@@ -92,11 +92,21 @@ def pontos_do_fluxo(out):
         v = a[6] or (1 if a[5] == 'FREE_THROW' else 3 if a[5] == 'OUT_ARC' else 2)
         tot[lado] += v
         per.setdefault(a[0], {'casa': 0, 'fora': 0})[lado] += v
+        if a[2]:
+            por_jog[str(a[2])] = por_jog.get(str(a[2]), 0) + v
         viu = True
     if not viu:
         return
     out['pontos'] = [tot['casa'], tot['fora']]
     out['parciais'] = [[p, d['casa'], d['fora']] for p, d in sorted(per.items())]
+    # Pontos por jogador (melhores marcadores) saem tambem das accoes.
+    for lista in out['jogadores'].values():
+        for j in lista:
+            j['pts'] = por_jog.get(str(j['fid']), 0)
+    # Periodo: um SOQ por periodo iniciado; sem eventos, o maior periodo das accoes.
+    soq = sum(1 for e in out['eventos'] if e[0] == 'SOQ')
+    per_acc = max((a[0] or 0) for a in out['accoes'])
+    out['periodo'] = soq or per_acc or out['periodo']
 
 
 class Estado:
