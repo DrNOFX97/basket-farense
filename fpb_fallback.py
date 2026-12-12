@@ -6,6 +6,10 @@ resultados e parciais por periodo (nao tem estatisticas por jogador nem
 play-by-play), partilhando os mesmos identificadores de jogo (o `fid` em
 farense.json e o `internalID` na ficha de jogo da FPB).
 
+A ficha de jogo demora a receber o resultado: por vezes a pagina da
+competicao (/resultados/<compFid>) ja o tem. A segunda passagem le essa
+pagina e usa o `internalID` de cada ficha como chave, sem comparar nomes.
+
 Uso:
     python3 fpb_fallback.py            # atualiza jogos passados ainda nao fechados
     python3 fpb_fallback.py --todos    # tenta todos os jogos nao fechados
@@ -21,6 +25,7 @@ from datetime import datetime, timezone
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, 'data', 'farense.json')
 FICHA = 'https://www.fpb.pt/ficha-de-jogo?internalID={fid}'
+RESULTADOS = 'https://www.fpb.pt/resultados/{comp}'
 UA = 'Mozilla/5.0 (compatible; farense-basket/1.0)'
 TODOS = '--todos' in sys.argv
 
@@ -67,10 +72,49 @@ def parse_ficha(html):
     return casa_pts, fora_pts, parciais
 
 
+# Na pagina da competicao cada jogo e um <a href="/ficha-de-jogo?internalID=...">
+# com o placar em dois <h3 class="results_text">. O internalID e o mesmo `fid`.
+# O jogo seguinte comeca no proximo href, por isso o placar e procurado apenas
+# dentro do bloco de cada jogo: um jogo ainda sem resultado nao herda o placar
+# do seguinte.
+PADRAO_JOGO = re.compile(r'href="/ficha-de-jogo\?internalID=(?P<fid>\d+)"')
+PADRAO_PLACAR = re.compile(
+    r'class="results_text[^"]*"[^>]*>\s*(?P<casa>\d{1,3})\s*</h3>'
+    r'.*?'
+    r'class="results_text right[^"]*"[^>]*>\s*(?P<fora>\d{1,3})\s*</h3>',
+    re.S)
+
+
+def parse_resultados(html):
+    """Devolve {fid: (casa_pts, fora_pts)} da pagina /resultados/<competicao>."""
+    out = {}
+    marcas = list(PADRAO_JOGO.finditer(html))
+    for i, m in enumerate(marcas):
+        fim = marcas[i + 1].start() if i + 1 < len(marcas) else len(html)
+        p = PADRAO_PLACAR.search(html, m.end(), fim)
+        if p:
+            out[m.group('fid')] = (int(p.group('casa')), int(p.group('fora')))
+    return out
+
+
+def aplicar(g, casa_pts, fora_pts, parciais):
+    em_casa = g.get('emCasa')
+    meus = casa_pts if em_casa else fora_pts
+    adv = fora_pts if em_casa else casa_pts
+    g['meus'] = meus
+    g['adv'] = adv
+    g['resultado'] = 'V' if meus > adv else ('D' if meus < adv else 'E')
+    g['parciais'] = parciais
+    g['estado'] = 'CLOSED'
+    g['jogado'] = True
+    g['fonteResultado'] = 'fpb'  # marca a origem; sem stats por jogador
+
+
 def atualizar():
     d = json.load(open(OUT, encoding='utf-8'))
     agora = datetime.now(timezone.utc)
     vistos, atualizados, falhas = 0, [], []
+    pendentes = {}  # compFid -> [(equipa, jogo)]
 
     for t in d['epocas'][-1]['equipas']:
         for g in t['jogos']:
@@ -95,21 +139,33 @@ def atualizar():
                 falhas.append((fid, str(e)[:60]))
                 continue
             if not r:
-                continue  # ainda sem resultado publicado
+                # ainda sem resultado na ficha: tentar a pagina da competicao
+                pendentes.setdefault(t.get('compFid'), []).append((t, g))
+                continue
             casa_pts, fora_pts, parciais = r
-            em_casa = g.get('emCasa')
-            meus = casa_pts if em_casa else fora_pts
-            adv = fora_pts if em_casa else casa_pts
-            g['meus'] = meus
-            g['adv'] = adv
-            g['resultado'] = 'V' if meus > adv else ('D' if meus < adv else 'E')
-            g['parciais'] = parciais
-            g['estado'] = 'CLOSED'
-            g['jogado'] = True
-            g['fonteResultado'] = 'fpb'  # marca a origem; sem stats por jogador
+            aplicar(g, casa_pts, fora_pts, parciais)
             atualizados.append((t['escalao'], t['nome'], fid,
                                 f'{g["casa"]} {casa_pts}-{fora_pts} {g["fora"]}'))
             time.sleep(0.3)
+
+    # A ficha demora a receber o resultado; a pagina da competicao costuma
+    # actualizar primeiro. So se usa para os jogos que ficaram por fechar.
+    for comp, lista in pendentes.items():
+        if not comp:
+            continue
+        try:
+            resultados = parse_resultados(_get(RESULTADOS.format(comp=comp)))
+        except Exception as e:
+            falhas.append((comp, str(e)[:60]))
+            continue
+        for t, g in lista:
+            r = resultados.get(str(g.get('fid')))
+            if not r:
+                continue
+            casa_pts, fora_pts = r
+            aplicar(g, casa_pts, fora_pts, [])
+            atualizados.append((t['escalao'], t['nome'], g['fid'],
+                                f'{g["casa"]} {casa_pts}-{fora_pts} {g["fora"]}'))
 
     if atualizados:
         d['atualizadoFPB'] = agora.strftime('%Y-%m-%d %H:%M')
