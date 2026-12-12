@@ -2,7 +2,7 @@
 """
 swish_client.py — cliente para a API do SWISH by NBN23.
 
-Fluxo recuperado por engenharia reversa do APK 2.16.0 (com.nbn23.fansapp):
+Fluxo recuperado por engenharia reversa do APK 2.17.0 (com.nbn23.fansapp):
   BuildConfig.FIREBASE_ANDROID_WEBCLIENTID / API key  -> Firebase Auth (email+password)
   idToken do Firebase                                 -> Authorization: Bearer <idToken>
   BuildConfig.GRAPHQL_URL                             -> https://internal.nbn23.app/graphql
@@ -42,7 +42,7 @@ GATEWAY_RETRY_DELAY_MAX = 3.0
 FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA'
 GRAPHQL_URL = 'https://internal.nbn23.app/graphql'
 PKG = 'com.nbn23.fansapp'
-VERSION = '2.16.0'
+VERSION = '2.17.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 

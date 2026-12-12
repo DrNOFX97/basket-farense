@@ -20,7 +20,7 @@ const FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA';
 const AUTH_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_KEY}`;
 const GRAPHQL = 'https://internal.nbn23.app/graphql';
 const PKG = 'com.nbn23.fansapp';
-const VER = '2.16.0';
+const VER = '2.17.0';
 const DEVICE_ID = crypto.randomUUID();
 
 // O gateway devolve 502 quando o pedido não leva os headers da app, sobretudo
