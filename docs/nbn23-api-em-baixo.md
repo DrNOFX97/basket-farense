@@ -42,9 +42,11 @@ O 502 é gerado pelo balanceador da Google: corpo de 136 bytes,
 `<title>502</title>`, cabeçalho `via: 1.1 google`, sem `server`. Significa
 "sem backend saudável", não "pedido recusado".
 
-Único sinal de vida observado: duas respostas isoladas (401 e 411) em cerca de
-600 pedidos, em minutos diferentes. Não é recuperação; é uma instância viva por
-instantes.
+Único sinal de vida observado: três respostas isoladas (401, 411 e um 500 com
+`Invalid version. Must be a string`, que mostra o servidor a executar a query)
+em cerca de 600 pedidos, em minutos diferentes. Não é recuperação; é uma
+instância viva por instantes. No dia 13, por volta das 00:52, o `GET` sem token
+respondeu 401 durante alguns segundos — e voltou a 502 logo depois.
 
 ## A armadilha da app oficial
 
