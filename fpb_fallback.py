@@ -9,6 +9,9 @@ farense.json e o `internalID` na ficha de jogo da FPB).
 A ficha de jogo demora a receber o resultado: por vezes a pagina da
 competicao (/resultados/<compFid>) ja o tem. A segunda passagem le essa
 pagina e usa o `internalID` de cada ficha como chave, sem comparar nomes.
+Como essa pagina nao publica parciais, os jogos fechados assim voltam a
+ficha (so nos 30 dias seguintes) para preencher os parciais quando ela
+ficar completa, sem mexer no placar.
 
 Uso:
     python3 fpb_fallback.py            # atualiza jogos passados ainda nao fechados
@@ -20,7 +23,7 @@ import re
 import sys
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, 'data', 'farense.json')
@@ -115,10 +118,24 @@ def atualizar():
     agora = datetime.now(timezone.utc)
     vistos, atualizados, falhas = 0, [], []
     pendentes = {}  # compFid -> [(equipa, jogo)]
+    sem_parciais = []  # fechados pela FPB cuja ficha ainda nao tinha parciais
+    limite = agora - timedelta(days=30)  # nao revisitar fichas antigas
 
     for t in d['epocas'][-1]['equipas']:
         for g in t['jogos']:
             if g.get('jogado') and g.get('estado') == 'CLOSED':
+                # O resultado veio da pagina da competicao, que nao tem
+                # parciais. A ficha completa-se mais tarde: volta-se a ela
+                # so para preencher o que falta, sem tocar no resultado.
+                if (g.get('fonteResultado') == 'fpb' and not g.get('parciais')
+                        and g.get('fid')):
+                    try:
+                        recente = datetime.fromisoformat(
+                            g['data'].replace('Z', '+00:00')) >= limite
+                    except Exception:
+                        recente = False
+                    if recente:
+                        sem_parciais.append((t, g))
                 continue
             # so jogos cuja data ja passou (salvo --todos)
             if not TODOS:
@@ -166,6 +183,24 @@ def atualizar():
             aplicar(g, casa_pts, fora_pts, [])
             atualizados.append((t['escalao'], t['nome'], g['fid'],
                                 f'{g["casa"]} {casa_pts}-{fora_pts} {g["fora"]}'))
+
+    # O resultado veio da pagina da competicao, que nao publica parciais.
+    # Quando a ficha ficar completa, os parciais entram sem mexer no placar.
+    parciais_novos = []
+    for t, g in sem_parciais:
+        try:
+            r = parse_ficha(_get(FICHA.format(fid=g['fid'])))
+        except Exception as e:
+            falhas.append((g['fid'], str(e)[:60]))
+            continue
+        if r and r[2]:
+            g['parciais'] = r[2]
+            parciais_novos.append((t['escalao'], t['nome'], g['fid'],
+                                   f'{g["casa"]} {g.get("meus")}-{g.get("adv")} {g["fora"]}'))
+        time.sleep(0.3)
+
+    if parciais_novos:
+        atualizados.extend(parciais_novos)
 
     if atualizados:
         d['atualizadoFPB'] = agora.strftime('%Y-%m-%d %H:%M')
