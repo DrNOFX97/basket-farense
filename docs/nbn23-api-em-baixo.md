@@ -10,6 +10,8 @@ site a funcionar enquanto durar. Escrito depois da indisponibilidade de
 curl -sS -o /dev/null -w "%{http_code}\n" https://internal.nbn23.app/graphql
 ```
 
+(No PowerShell, trocar `/dev/null` por `NUL`.)
+
 - **401** → o serviço está de pé. O 401 sem token é a resposta normal.
 - **502** → indisponibilidade da NBN23. Não mexer em headers, versão nem token.
 
