@@ -19,19 +19,20 @@ Uso:
   python3 swish_client.py q-file gql/query_GetHomeData.graphql
 """
 
-import base64
 import json
 import os
 import random
+import ssl
 import sys
 import time
 import urllib.error
 import urllib.request
 import uuid
 
-# O gateway da API devolve 502 HTML quando o pedido não leva os headers da
-# app, sobretudo o User-Agent. A app oficial envia sempre
-# "com.nbn23.fansapp/<versão> (uid=<uid>)" e o mesmo x-package-version.
+# O gateway da API devolve 502 HTML quando o User-Agent não é exactamente o da
+# app: "com.nbn23.fansapp/<versão>". O sufixo "(uid=<uid>)" que aqui esteve
+# (12/2026) passou a ser rejeitado com 502; sem ele o mesmo pedido devolve 200.
+# O x-package-version tem de ser o mesmo da versão no UA.
 # Mantemos retry para 502/503/504 transitórios, com a política da app
 # (Apollo RetryLink: até 5 tentativas, 300-3000 ms, jitter).
 GATEWAY_RETRY_STATUS = {502, 503, 504}
@@ -44,6 +45,12 @@ GRAPHQL_URL = 'https://internal.nbn23.app/graphql'
 PKG = 'com.nbn23.fansapp'
 VERSION = '2.17.0'
 BASE = os.path.dirname(os.path.abspath(__file__))
+
+# O gateway devolve 502 a pedidos TLS 1.3 feitos com OpenSSL (Python e Node);
+# a app (BoringSSL) e o curl do Windows (Schannel) passam. Com TLS 1.2 o mesmo
+# pedido devolve 200, por isso fixamos a versao aqui. Ver docs/nbn23-api-em-baixo.md.
+TLS_CTX = ssl.create_default_context()
+TLS_CTX.maximum_version = ssl.TLSVersion.TLSv1_2
 
 
 def _cache_dir():
@@ -76,15 +83,6 @@ def _device_id():
     except OSError:
         pass
     return value
-
-
-def _uid_from_token(token):
-    try:
-        payload = token.split('.')[1]
-        payload += '=' * (-len(payload) % 4)
-        return json.loads(base64.urlsafe_b64decode(payload)).get('user_id') or 'unknown'
-    except Exception:
-        return 'unknown'
 
 
 TOKEN_CACHE = os.path.join(_cache_dir(), 'token.json')
@@ -126,7 +124,7 @@ def _post_com_retry_gateway(url, body, headers=None, timeout=60):
 
 def _enviar(req, timeout):
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=TLS_CTX) as r:
             return r.status, json.loads(r.read() or b'{}')
     except urllib.error.HTTPError as e:
         raw = e.read()
@@ -220,7 +218,7 @@ class Swish:
     def _headers(self):
         return {
             'Authorization': 'Bearer ' + self.id_token,
-            'User-Agent': f'{PKG}/{VERSION} (uid={_uid_from_token(self.id_token)})',
+            'User-Agent': f'{PKG}/{VERSION}',
             'Accept': '*/*',
             'x-package-name': PKG,
             'x-package-version': VERSION,

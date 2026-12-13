@@ -14,6 +14,8 @@
  *
  * As credenciais vêm das variáveis de ambiente SWISH_EMAIL e SWISH_PASSWORD.
  */
+import https from 'node:https';
+
 import EQUIPAS from '../lib/equipas.mjs';
 
 const FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA';
@@ -23,16 +25,52 @@ const PKG = 'com.nbn23.fansapp';
 const VER = '2.17.0';
 const DEVICE_ID = crypto.randomUUID();
 
-// O gateway devolve 502 quando o pedido não leva os headers da app, sobretudo
-// o User-Agent "com.nbn23.fansapp/<versão> (uid=<uid>)" (ver swish_client.py).
-function uidDoToken(tk) {
-  try {
-    return JSON.parse(Buffer.from(tk.split('.')[1], 'base64url').toString()).user_id || 'unknown';
-  } catch {
-    return 'unknown';
-  }
-}
+// O gateway devolve 502 quando o User-Agent não é exactamente o da app:
+// "com.nbn23.fansapp/<versão>". O sufixo "(uid=...)" foi rejeitado com 502
+// (12/2026); sem ele o mesmo pedido devolve 200. Ver swish_client.py.
 const GATEWAY_TENTATIVAS = 4;
+
+// E devolve 502 a handshakes TLS 1.3 feitos com OpenSSL (Node e Python); a app
+// usa BoringSSL e o curl do Windows usa Schannel, por isso passam. Com TLS 1.2
+// o mesmo pedido devolve 200. O `fetch` do Node não permite fixar a versão,
+// daí o https.request com o agente abaixo. Ver docs/nbn23-api-em-baixo.md.
+const AGENTE = new https.Agent({ maxVersion: 'TLSv1.2', keepAlive: true });
+
+function pedirGraphql(corpo, tk) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(GRAPHQL, {
+      method: 'POST',
+      agent: AGENTE,
+      timeout: TIMEOUT,
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(corpo),
+        Authorization: `Bearer ${tk}`,
+        'User-Agent': `${PKG}/${VER}`,
+        Accept: '*/*',
+        'x-package-name': PKG,
+        'x-package-version': VER,
+        'x-device-id': DEVICE_ID,
+        'x-user-premium': 'false',
+        'apollographql-client-name': PKG,
+        'apollographql-client-version': VER,
+      },
+    }, (r) => {
+      let texto = '';
+      r.setEncoding('utf8');
+      r.on('data', (parte) => { texto += parte; });
+      r.on('end', () => resolve({
+        ok: r.statusCode >= 200 && r.statusCode < 300,
+        status: r.statusCode,
+        text: async () => texto,
+        json: async () => JSON.parse(texto),
+      }));
+    });
+    req.on('timeout', () => req.destroy(new Error('tempo esgotado')));
+    req.on('error', reject);
+    req.end(corpo);
+  });
+}
 
 // A API usa 'N/A' quando o jogador não tem fotografia.
 const limparFoto = (v) => {
@@ -134,23 +172,7 @@ async function gql(query, variables, tentativa = 0) {
   // réplica doente do balanceador; repetir costuma bastar.
   let r;
   for (let n = 0; n < GATEWAY_TENTATIVAS; n++) {
-    r = await fetch(GRAPHQL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${tk}`,
-        'User-Agent': `${PKG}/${VER} (uid=${uidDoToken(tk)})`,
-        Accept: '*/*',
-        'x-package-name': PKG,
-        'x-package-version': VER,
-        'x-device-id': DEVICE_ID,
-        'x-user-premium': 'false',
-        'apollographql-client-name': PKG,
-        'apollographql-client-version': VER,
-      },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(TIMEOUT),
-    });
+    r = await pedirGraphql(JSON.stringify({ query, variables }), tk);
     if (![502, 503, 504].includes(r.status) || n === GATEWAY_TENTATIVAS - 1) break;
     await new Promise((res) => setTimeout(res, 150 * (n + 1) * (0.5 + Math.random())));
   }
