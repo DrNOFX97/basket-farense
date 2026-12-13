@@ -2,73 +2,104 @@
 
 Runbook para distinguir uma falha da NBN23 de um problema nosso, e para manter o
 site a funcionar enquanto durar. Escrito depois da indisponibilidade de
-12–13/12/2026.
+12–13/12/2026, quando o 502 afinal era nosso.
 
-## Em 30 segundos
+## O essencial
+
+O 502 do gateway da NBN23 **não prova que o serviço está em baixo**. Em
+13/12/2026 o serviço estava de pé e recusava-nos por duas regras no pedido:
+
+1. **User-Agent exacto.** Tem de ser `com.nbn23.fansapp/2.17.0`, sem sufixo.
+   A variante `com.nbn23.fansapp/2.17.0 (uid=…)` devolve 502, mesmo com token
+   válido.
+2. **TLS 1.2.** Handshakes TLS 1.3 feitos com OpenSSL (Python e Node) devolvem
+   502; o mesmo pedido com `maximum_version = TLSv1_2` devolve 200. O `curl` do
+   Windows (Schannel) passa com TLS 1.3, por isso o que o gateway olha é o
+   fingerprint do handshake, não o número da versão. A app usa BoringSSL e passa.
+
+As duas coisas estão corrigidas em `swish_client.py` (`TLS_CTX`, `_headers`) e
+em `netlify/functions/live.mjs` (`AGENTE`, `pedirGraphql`). **Não voltar a pôr o
+`(uid=…)` no User-Agent nem a usar `fetch` para o GraphQL** — o `fetch` do Node
+não deixa fixar a versão máxima de TLS e volta a dar 502.
+
+## Teste rápido (o que decide)
+
+O teste definitivo é o próprio cliente:
 
 ```bash
-curl -sS -o /dev/null -w "%{http_code}\n" https://internal.nbn23.app/graphql
+python -c "import sys; sys.path.insert(0, '.'); import swish_client as sc; s=sc.Swish(); s.refresh(); print(s.gql('query { seasons { id name } }')[0])"
 ```
 
-(No PowerShell, trocar `/dev/null` por `NUL`.)
+- **200** → a API está acessível. Se o site não tem dados, o problema é outro
+  (cache, workflow, deploy).
+- **502** → continuar para a secção seguinte.
 
-- **401** → o serviço está de pé. O 401 sem token é a resposta normal.
-- **502** → indisponibilidade da NBN23. Não mexer em headers, versão nem token.
+Um `curl` sem token **não serve**: devolve 401 mesmo quando os nossos pedidos
+autenticados estão a ser recusados. O 401 só diz que o gateway aceitou a
+ligação; não diz que o backend aceita o pedido.
 
-Também serve com os headers da app (útil para confirmar que não é o gateway a
-recusar):
+## Quando dá 502: isolar a causa
+
+Testar as duas variáveis em separado, com o token real. O script usado em
+13/12 está em `%TEMP%\opencode\tls_intercalado.py`; o essencial é repetir
+pedidos intercalados, porque uma única resposta não distingue bloqueio de
+instabilidade. Resultado dessa noite:
+
+| Pedido | Resultado |
+| --- | --- |
+| TLS 1.2, UA curto | 200 em 12/12 |
+| TLS 1.3, UA curto | 502 em 12/12 |
+| TLS 1.2, UA com `(uid=…)` | 502 |
+
+Se TLS 1.2 e UA curto derem 200, é o nosso cliente. Se nem assim passar:
 
 ```bash
-curl -sS -o /dev/null -w "%{http_code}\n" \
-  -A "com.nbn23.fansapp/2.17.0" https://internal.nbn23.app/graphql
+curl.exe -sS -o NUL -w "%{http_code}\n" https://internal.nbn23.app/graphql
 ```
 
-Confirmar sempre em **duas redes** (aqui e nos logs do GitHub Actions, passo
-"Gerar dados (NBN23)"). O 502 da NBN23 aparece igual nas duas.
+(No PowerShell, `NUL` em vez de `/dev/null`.)
 
-## O que já foi testado e não é a causa
+- **401** → o gateway está de pé; o 502 vem do pedido, não do serviço.
+- **502** também aqui, sem token e sem query → aí sim, suspeitar da NBN23.
+  Confirmar em duas redes (aqui e nos logs do GitHub Actions).
 
-Na indisponibilidade de 12–13/12/2026 ficou provado que o 502 não era dos
-headers:
+## O que já se testou e não era a causa
 
-- UA da app e todos os headers (`x-package-name`, `x-package-version`,
-  `x-device-id`, `x-user-premium`, `apollographql-client-*`) → 502.
-- GET e POST → 502. O GET sem token chega a responder 401, o que mostra que o
-  gateway aceita o pedido; é o backend que não responde.
-- TLS 1.2 e 1.3, HTTP/1.1, curl (Schannel) e Python (OpenSSL) → 502.
-- 1500 ligações TLS novas, uma a uma → 502 em todas.
-- `/` e `/healthz` **sem token e sem query** → 502. Um bloqueio de headers
-  devolveria 4xx, não a página 502 do balanceador.
+Na noite de 12–13/12 ficou provado que **não** era:
 
-O 502 é gerado pelo balanceador da Google: corpo de 136 bytes,
-`<title>502</title>`, cabeçalho `via: 1.1 google`, sem `server`. Significa
-"sem backend saudável", não "pedido recusado".
+- Headers da app em falta (`x-package-name`, `x-package-version`,
+  `x-device-id`, `x-user-premium`, `apollographql-client-*`): com eles e sem
+  eles o resultado era o mesmo.
+- GET vs POST: ambos davam 502 com o fingerprint errado.
+- 1500 ligações TLS novas, uma a uma: 502 em todas.
+- DNS: `internal.nbn23.app` resolve sempre para `8.232.131.125`, igual em PT,
+  ES, US, DE e FR. Não há IPv6 nem frontend alternativo.
+- APK desactualizado: o 2.16.0 e o 2.17.0 apontam para o mesmo host
+  (`internal.nbn23.app/graphql`, em `classes6.dex` e `resources.arsc`).
 
-Único sinal de vida observado: três respostas isoladas (401, 411 e um 500 com
-`Invalid version. Must be a string`, que mostra o servidor a executar a query)
-em cerca de 600 pedidos, em minutos diferentes. Não é recuperação; é uma
-instância viva por instantes. No dia 13, por volta das 00:52, o `GET` sem token
-respondeu 401 durante alguns segundos — e voltou a 502 logo depois.
+Também não era instabilidade: 12 pedidos TLS 1.3 seguidos deram 502 e 12
+pedidos TLS 1.2 intercalados com esses deram 200. Um balanceador com instâncias
+doentes não se comporta assim.
 
-## A armadilha da app oficial
+## Pistas falsas que custaram tempo
 
-**A app Swish não serve de prova de que a API está de pé.** Guarda calendário,
-fichas e estatísticas em cache e continua a mostrá-los sem rede. Em 12/12
-mostrava os jogos das 17:00 com parciais e detalhes por jogador com a API em
-baixo.
+- **O corpo do 502.** É a página do balanceador da Google (`via: 1.1 google`,
+  136 bytes, `<title>502</title>`), o que parece sempre "sem backend". É
+  gerado também quando o gateway rejeita o fingerprint.
+- **401 e 411 isolados.** Apareceram duas respostas em ~600 pedidos e foram
+  lidas como "instância viva". Eram só pedidos que passaram a regra.
+- **O `500 Invalid version. Must be a string`.** Vinha da aplicação, a validar
+  `x-package-version`; provava que o pedido chegava lá dentro, mas não que
+  estava correcto.
+- **O erro de CSRF do Apollo.** Com POST e `Content-Type: application/json`
+  desaparece. É ruído, não a causa.
+- **A app oficial.** Guarda calendário, fichas e estatísticas em cache e
+  mostra-os sem rede. Em 12/12 mostrava jogos com parciais e detalhes por
+  jogador com a API a devolver 502. Não serve de prova. Teste: abrir
+  `https://internal.nbn23.app/graphql` no browser do telemóvel, ou pôr o
+  telemóvel em modo de avião e reabrir a app.
 
-Teste rápido para distinguir:
-
-1. Abrir `https://internal.nbn23.app/graphql` **no browser do telemóvel**. 502 =
-   mesma falha. (Foi o que aconteceu.)
-2. Ou pôr o telemóvel em modo de avião e reabrir a app: se os dados continuam
-   todos iguais, é cache.
-
-A versão mais recente no APKPure (2.17.0) usa exactamente o mesmo host
-(`internal.nbn23.app/graphql`, visível em `classes6.dex` e `resources.arsc`).
-Não há host alternativo a descobrir nos APK 2.16.0 nem 2.17.0.
-
-## Enquanto durar
+## Enquanto durar (falha real da NBN23)
 
 O workflow (`atualizar-dados.yml`, de 10 em 10 minutos) já trata disto:
 
@@ -92,43 +123,37 @@ Publicar depois de mudar dados:
 netlify deploy --prod --build --skip-functions-cache
 ```
 
-O aviso de recuperação é a automação `swish-api-voltou` (pede
-`https://basket-farense.netlify.app/api/live` de 10 em 10 minutos e só avisa
-após duas verificações seguidas saudáveis). Expira a 19/12/2026; se já não
-existir, recriar com `automation.create`.
+Enquanto a API estiver em baixo, o site fica com os resultados da FPB (sem
+estatísticas por jogador nem play-by-play). As marcas `fonteResultado=fpb` no
+JSON desaparecem sozinhas no primeiro `build_data.py` que corra bem.
 
 ## Quando voltar
 
 ```bash
-python build_data.py                 # refaz data/farense.json a partir da API
-node scripts/check-views.mjs          # 7521/7521 esperado
+python build_data.py --sem-cache      # a cache de jogos CLOSED é permanente
+node scripts/check-views.mjs           # 7963/7963 esperado em 12/2026
+node scripts/check-api.mjs
+node scripts/check-live.mjs            # credenciais por argumento ou no .env
 ```
 
-Se houver jogos que ficaram fechados pela FPB e a API os trouxer abertos ou
-desactualizados, forçar `--sem-cache`. Confirmar que os jogos de 12/12 voltaram
-a `fonte` da API (com estatísticas por jogador) e que os `man` de
-`data/manual.json` continuam a aplicar-se.
+Confirmar que os jogos fechados pela FPB voltaram a `fonte: API NBN23 (Swish)`,
+com jogadores e acções, e que os `man` de `data/manual.json` continuam a
+aplicar-se. Depois: commit `chore(dados): …` e deploy.
 
-Depois: commit `chore(dados): ...` e deploy.
-
-## Falsos positivos conhecidos
-
-- **`agenda vazia` no `/api/live`**: é o erro engolido em `live.py` /
-  `live.mjs`, não significa que não há jogos.
-- **401/411 isolados**: não anunciar recuperação. Só depois de `build_data.py`
-  completo ou de duas verificações seguidas do monitor.
-- **App com dados "ao vivo"**: ver a secção da cache acima.
-- **APK desactualizado**: confirmar a versão antes de mexer na `VERSION`. Em
-  12/2026 a mais recente era 2.17.0 e o host não mudou.
+`--sem-cache` é obrigatório nesta situação: a cache de `match_v2_*` de um jogo
+`CLOSED` nunca expira, e um jogo fechado pela FPB pode ter ficado em cache com
+o estado antigo.
 
 ## Registo (12–13/12/2026)
 
-- ~18:30–19:00: `build_data.py` começa a falhar com 502 em `seasons`.
+- ~18:30: `build_data.py` começa a falhar com 502 em `seasons`.
 - 19:10: `fpb_fallback.py` publica os jogos das 17:00 a partir de
   `/resultados/<compFid>` (Sub 18 M 106–47; Sub 16 F B 89–2).
-- 22:19–00:08: todas as execuções do GitHub falham com 502; o site fica com os
-  dados da FPB.
-- 00:00–00:52: 502 contínuo daqui; 2 respostas 401/411 isoladas; app oficial
-  mostrava cache.
-- 00:24: as fichas da FPB completam-se e os parciais dos dois jogos entram pela
-  segunda passagem do fallback.
+- 22:19–00:52: 502 contínuo, aqui e nos runners do GitHub. Duas respostas
+  401/411 isoladas lidas como recuperação.
+- 00:52: `GET` autenticado devolve `500 Invalid version`, a primeira prova de
+  que o pedido chegava à aplicação.
+- 01:00: testes intercalados isolam TLS 1.3 e o sufixo `(uid=…)` como causas.
+- 01:05: `build_data.py --sem-cache` reconstrói tudo; os seis jogos de 12/12
+  voltam da API com parciais, jogadores e acções.
+- 01:08: deploy em produção; `/api/live` responde 200 sem erro.
