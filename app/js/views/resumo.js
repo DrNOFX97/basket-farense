@@ -62,28 +62,21 @@ function miniClassificacao(t) {
   const c = D.classificacao(t);
   if (!c || !c.linhas.length) return card('Classificação', vazio('Sem classificação disponível'));
 
-  let linhas = c.linhas.slice(0, 6);
-  const eu = c.linhas.find((l) => l.eu);
-  if (eu && !linhas.includes(eu)) linhas = [...c.linhas.slice(0, 5), null, eu];
-
-  const corpo = linhas.map((l) => {
-    if (!l) return '<tr><td colspan="6" class="mut" style="text-align:center">…</td></tr>';
-    return `<tr class="${l.eu ? 'eu' : ''}">
+  const corpo = c.linhas.map((l) => `<tr class="${l.eu ? 'eu' : ''}">
       <td class="pos">${esc(l.pos)}</td>
       <td class="name"><span class="tname">${logo(l.logo, 'tlogo-sm')}<span>${esc(l.nome)}</span></span></td>
+      <td class="pts">${l.pts ?? '—'}</td>
       <td>${l.j ?? '—'}</td>
       <td>${l.v ?? '—'}</td>
       <td>${l.d ?? '—'}</td>
-      <td class="pts">${l.pts ?? '—'}</td>
-    </tr>`;
-  }).join('');
+    </tr>`).join('');
 
   return card('Classificação', `
     <div class="tw"><table>
       <thead><tr>
         <th scope="col">#</th><th scope="col" class="name">Equipa</th>
-        <th scope="col">J</th><th scope="col">V</th><th scope="col">D</th>
         <th scope="col" class="pts" title="2 pontos por vitória, 1 por derrota">PTS</th>
+        <th scope="col">J</th><th scope="col">V</th><th scope="col">D</th>
       </tr></thead>
       <tbody>${corpo}</tbody>
     </table></div>`, c.grupo ? `<span class="side">${esc(c.grupo)}</span>` : '');
