@@ -20,13 +20,13 @@ export default {
     const linhas = c.linhas.map((l) => `<tr class="${l.eu ? 'eu' : ''}">
       <td class="pos">${esc(l.pos)}</td>
       <td class="name">${nomeEquipa(l)}</td>
+      <td class="pts">${l.pts ?? '—'}</td>
       <td>${l.j ?? '—'}</td>
       <td>${l.v ?? '—'}</td>
       <td>${l.d ?? '—'}</td>
       <td>${l.pm != null ? F.num(l.pm, 0) : '—'}</td>
       <td>${l.ps != null ? F.num(l.ps, 0) : '—'}</td>
       <td>${l.dif != null ? (l.dif > 0 ? '+' : '') + F.num(l.dif, 0) : '—'}</td>
-      <td class="pts">${l.pts ?? '—'}</td>
     </tr>`).join('');
 
     return `
@@ -44,9 +44,9 @@ export default {
       </li>`).join('')}</ul><div class="tw tw-alt"><table>
         <thead><tr>
           <th scope="col">#</th><th scope="col" class="name">Equipa</th>
+          <th scope="col" class="pts">PTS</th>
           <th scope="col">J</th><th scope="col">V</th><th scope="col">D</th>
           <th scope="col">PM</th><th scope="col">PS</th><th scope="col">DIF</th>
-          <th scope="col" class="pts">PTS</th>
         </tr></thead>
         <tbody>${linhas}</tbody>
       </table></div>`)}
