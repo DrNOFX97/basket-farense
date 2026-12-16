@@ -25,6 +25,15 @@ const COLS = [
   { k: 'pm', t: '+/−' },
 ];
 
+// Colunas do registo manual, à direita das oficiais; as células depois de JM e
+// RPJ vêm de M.celulas, pela mesma ordem. Só nas equipas que o têm.
+const COLS_MAN = [
+  { k: 'm_jm', t: 'JM' }, { k: 'm_rpj', t: 'RPJ' }, { k: 'm_res', t: 'RT' },
+  { k: 'm_ast', t: 'AST' }, { k: 'm_rb', t: 'RB' }, { k: 'm_blq', t: 'BLQ' },
+  { k: 'm_to', t: 'TO' }, { k: 'm_c2', t: '2P c/t' }, { k: 'm_c3', t: '3P c/t' },
+  { k: 'm_pc', t: 'Campo%' },
+];
+
 function valor(a, k) {
   if (k === 'nome') return (a.nome || '').toLowerCase();
   if (k === 'num') return parseInt(a.num, 10) || 999;
@@ -48,6 +57,7 @@ function tabela(t) {
     const d = man ? man.jogador(a.fid) : null;
     Object.assign(a, {
       m: d,
+      m_jm: d ? d.jm : null, m_c2: d ? d.c2 : null, m_c3: d ? d.c3 : null,
       m_res: d ? d.res : null, m_rpj: d ? d.rpj : null, m_ast: d ? d.ast : null,
       m_rb: d ? d.rb : null, m_blq: d ? d.blq : null, m_to: d ? d.to : null, m_pc: d ? d.pc : null,
     });
@@ -64,7 +74,8 @@ function tabela(t) {
     return ordem.dir * (a - b);
   });
 
-  const cab = COLS.map((c) => {
+  const cols = man ? [...COLS, ...COLS_MAN] : COLS;
+  const cab = cols.map((c) => {
     const act = ordem.k === c.k;
     return `<th scope="col" class="sortable ${act ? 'act' : ''} ${c.cls || ''}"
       data-sort="${c.k}" aria-sort="${act ? (ordem.dir === 1 ? 'ascending' : 'descending') : 'none'}">
@@ -80,6 +91,7 @@ function tabela(t) {
       const v = c.f ? c.f(a[c.k], a) : (a[c.k] ?? '—');
       return `<td class="${c.cls || ''}">${c.b ? `<b>${v}</b>` : v}</td>`;
     }).join('')}
+    ${man ? `<td>${a.m ? a.m.jm : M.NADA}</td><td>${a.m ? F.num(a.m.rpj, 1) : M.NADA}</td>${M.celulas(a.m)}` : ''}
   </tr>`).join('');
 
   const soma = (k) => arr.reduce((s, a) => s + (a[k] || 0), 0);
@@ -94,90 +106,15 @@ function tabela(t) {
     <td>${tt(soma('cll'), soma('cll') + soma('fll'))}</td>
     <td>${soma('ft')}</td><td>${soma('fr')}</td>
     <td>${soma('val')}</td><td>${soma('pm') > 0 ? '+' : ''}${soma('pm')}</td>
+    ${man ? `<td>${man.jogos}</td><td>${F.num(man.equipa.rpj, 1)}</td>${M.celulas(man.equipa)}` : ''}
   </tr>`;
+  const grupos = man ? `<tr><th colspan="${COLS.length}"></th>
+    <th colspan="${COLS_MAN.length}" scope="colgroup" style="text-align:left">Registo manual · JT Ball Stats · ${man.jogos} de ${man.jogados} jogos</th></tr>` : '';
 
   return `${seletorOrdem(!!man)}${cartoes(arr, !!man)}<div class="tw tw-alt"><table class="box">
-    <thead><tr>${cab}</tr></thead>
+    <thead>${grupos}<tr>${cab}</tr></thead>
     <tbody>${linhas}${total}</tbody>
   </table></div>`;
-}
-
-// Detalhe registado à mão (JT Ball Stats): só existe nos jogos transcritos,
-// por isso as médias e percentagens são desses jogos e vem sempre avisado.
-// Jogador sem registo: "–". Ordenável por coluna, como o quadro principal.
-let ordemMan = { k: 'rpj', dir: -1 };
-
-const COLS_MAN = [
-  { k: 'num', t: '#', cls: 'pos' },
-  { k: 'nome', t: 'Jogador', cls: 'name' },
-  { k: 'jm', t: 'JM' },
-  { k: 'rpj', t: 'RPJ' },
-  { k: 'res', t: 'RT' },
-  { k: 'ast', t: 'AST' },
-  { k: 'rb', t: 'RB' },
-  { k: 'blq', t: 'BLQ' },
-  { k: 'to', t: 'TO' },
-  { k: 'c2', t: '2P' },
-  { k: 'c3', t: '3P' },
-  { k: 'pc', t: 'Campo%' },
-];
-
-// Quem não tem registo fica sempre no fim, qualquer que seja a direção.
-function valorMan(x, k) {
-  if (k === 'nome') return (x.a.nome || '').toLowerCase();
-  if (k === 'num') return parseInt(x.a.num, 10) || 999;
-  const v = x.m ? x.m[k] : null;
-  return v === null || v === undefined ? null : v;
-}
-
-function tabelaManual(t) {
-  const m = D.statsManual(t);
-  if (!m) return '';
-  const lista = D.statsPlantel(t).filter((a) => a.j > 0).map((a) => ({ a, m: m.jogador(a.fid) }));
-  const { k, dir } = ordemMan;
-  lista.sort((x, y) => {
-    const vx = valorMan(x, k); const vy = valorMan(y, k);
-    if (vx === null && vy === null) return y.a.pts - x.a.pts;
-    if (vx === null) return 1;
-    if (vy === null) return -1;
-    if (typeof vx === 'string') return dir * vx.localeCompare(vy);
-    return vx === vy ? y.a.pts - x.a.pts : dir * (vx - vy);
-  });
-
-  const cab = COLS_MAN.map((c) => {
-    const act = ordemMan.k === c.k;
-    return `<th scope="col" class="sortable ${act ? 'act' : ''} ${c.cls || ''}" data-sort-man="${c.k}"
-      aria-sort="${act ? (dir === 1 ? 'ascending' : 'descending') : 'none'}">${c.t}${act ? `<span class="arrow">${dir === 1 ? '↑' : '↓'}</span>` : ''}</th>`;
-  }).join('');
-  const linhas = lista.map(({ a, m: d }) => `<tr>
-    <td class="pos">${esc(a.num ?? '—')}</td>
-    <td class="name">${jogadorBtn(a.fid, a.nome, a.foto)}</td>
-    <td>${d ? d.jm : M.NADA}</td><td>${d ? F.num(d.rpj, 1) : M.NADA}</td>${M.celulas(d)}
-  </tr>`).join('');
-  const e = m.equipa;
-  const total = `<tr class="total"><td class="pos"></td><td class="name">Total</td>
-    <td>${m.jogos}</td><td>${F.num(e.rpj, 1)}</td>${M.celulas(e)}</tr>`;
-  return `<div class="tw"><table class="box">
-      <thead><tr>${cab}</tr></thead>
-      <tbody>${linhas}${total}</tbody>
-    </table></div>`;
-}
-
-function detalheManual(t) {
-  const m = D.statsManual(t);
-  if (!m) return '';
-  return `<div class="man-desktop"><div class="head-mini" style="margin-top:22px">
-      <h2>Detalhe registado à mão</h2>
-      <span>${m.jogos} de ${m.jogados} jogos · JT Ball Stats</span>
-    </div>
-    <section class="card" id="tabela-manual">${tabelaManual(t)}</section>
-    <p class="nota">Acumulado dos ${m.jogos} jogos com registo (de ${m.jogados} jogados). Clica num título de
-    coluna para ordenar; quem não tem registo fica sempre no fim. JM = jogos com registo, RT = ressaltos
-    totais, RPJ = ressaltos totais por jogo. 2P e 3P ordenam pelos convertidos. ${M.LEGENDA}
-    A Swish não regista tempos nem falhados; onde há dados oficiais valem os oficiais.</p></div>
-    <p class="nota man-movel">Registo manual (JT Ball Stats) só de ${m.jogos} dos ${m.jogados} jogos: RT = ressaltos totais,
-    AST = assistências, RB = roubos de bola, BLQ = bloqueios, TO = perdas, Campo = % de lançamentos de campo.
-    Os convertidos vêm da Swish e os falhados do registo; "–" = sem registo. Em "Ordenar por" há estas colunas.</p>`;
 }
 
 // Em telemóvel os cabeçalhos da tabela desaparecem; este seletor faz o mesmo
@@ -222,12 +159,19 @@ function cartoes(arr, comManual = false) {
   </li>`).join('')}</ul>`;
 }
 
+function notaManual(t) {
+  const m = D.statsManual(t);
+  if (!m) return '';
+  return `<p class="nota">Registo manual (JT Ball Stats) só de ${m.jogos} dos ${m.jogados} jogos: JM = jogos com registo,
+    RPJ = ressaltos totais por jogo, c/t = convertidos/tentados nesses jogos. ${M.LEGENDA}
+    Em telemóvel há estas colunas em "Ordenar por".</p>`;
+}
+
 export default {
   render(t) {
     if (equipaAtual !== t.id) {
       equipaAtual = t.id;
       ordem = { k: 'pts', dir: -1 };
-      ordemMan = { k: 'rpj', dir: -1 };
     }
     const n = D.statsPlantel(t).filter((a) => a.j > 0).length;
 
@@ -237,7 +181,7 @@ export default {
         <span>${n} jogadores utilizados · ${t.plantel.length} inscritos</span>
       </div>
       <section class="card" id="tabela-plantel">${tabela(t)}</section>
-      ${detalheManual(t)}
+      ${notaManual(t)}
       <p class="nota">MIN em minutos:segundos por jogo. PPJ = pontos por jogo.
       2P e 3P são apenas convertidos — a fonte não regista falhados de campo.
       LL mostra convertidos/tentados. VAL = valorização FIBA.
@@ -245,18 +189,6 @@ export default {
   },
 
   mount(root, t) {
-    const man = root.querySelector('#tabela-manual');
-    if (man) {
-      man.addEventListener('click', (e) => {
-        const th = e.target.closest('[data-sort-man]');
-        if (!th || !man.contains(th)) return;
-        const k = th.dataset.sortMan;
-        if (ordemMan.k === k) ordemMan.dir *= -1;
-        else ordemMan = { k, dir: k === 'nome' || k === 'num' ? 1 : -1 };
-        man.innerHTML = tabelaManual(t);
-      });
-    }
-
     const alvo = root.querySelector('#tabela-plantel');
     if (!alvo) return;
 
