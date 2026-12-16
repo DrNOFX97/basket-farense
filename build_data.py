@@ -185,8 +185,9 @@ def classificar(comp):
 
 
 def sufixo(nome):
-    m = re.search(r'"([A-Z])"', nome or '')
-    return m.group(1) if m else ''
+    # 'SC Farense "A"' ou, desde 13/12/2026, 'Farense A' (so A/B: ha "Sistema U").
+    m = re.search(r'"([A-Z])"|\s([AB])\s*$', nome or '')
+    return (m.group(1) or m.group(2)) if m else ''
 
 
 def variante(comp):
