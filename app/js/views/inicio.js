@@ -3,7 +3,7 @@
 // jogo ou ao escalão. Datas comparadas como texto (hora local, sem fusos).
 import * as F from '../format.js';
 import * as D from '../data.js';
-import { esc, pill, card, vazio, logo, eqLink } from '../ui.js';
+import { esc, pill, card, vazio, logo } from '../ui.js';
 
 const MAX = 6;
 
@@ -17,14 +17,13 @@ function nomeEquipa(ep, t) {
 
 function linha(ep, t, j, realizado) {
   const adv = j.emCasa ? j.fora : j.casa;
-  const advFid = j.emCasa ? j.foraFid : j.casaFid;
   const marcador = realizado
     ? `${j.meus}<span class="dash">–</span>${j.adv}`
     : `<span class="mut">${F.hora(j.data) || '—'}</span>`;
   return `<a class="mrow" href="${esc(hrefJogo(ep, t, j))}">
     <div class="mdate"><b>${F.dia(j.data)}</b>${F.mes(j.data)}</div>
     <div class="mopp">
-      <b class="mteam">${eqLink(advFid, adv, `${logo(D.logosEquipa(t).get(String(advFid)), 'tlogo-sm')}<span>${esc(adv)}</span>`, t.id)}</b>
+      <b class="mteam">${logo(D.logosEquipa(t).get(String(j.emCasa ? j.foraFid : j.casaFid)), 'tlogo-sm')}<span>${esc(adv)}</span></b>
       <span>${esc(nomeEquipa(ep, t))} · ${j.emCasa ? 'Casa' : 'Fora'}</span>
     </div>
     <div class="mscore ${realizado ? '' : 'dim'}">${marcador}</div>
