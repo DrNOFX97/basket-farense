@@ -1,24 +1,35 @@
 /**
- * Vigia — função agendada (a cada minuto) que dispara a actualização dos dados
- * quando um jogo acaba.
+ * Vigia — função agendada (a cada minuto) que acorda o relay ao vivo e dispara
+ * a actualização dos dados quando um jogo acaba.
  *
- * O cron do GitHub não cumpre os 20 min, por isso o gatilho passa para aqui:
- * a cada tick lê a agenda, compara o estado de cada jogo com o do tick anterior
- * (guardado em Netlify Blobs) e, quando um jogo passa a CLOSED, faz
- * workflow_dispatch de "Atualizar dados". Dispara ainda uma segunda vez
- * ATRASO_EXTRA depois, porque a mesa corrige resultados após o apito final.
+ * Já não consulta a API NBN23: o Netlify não a consegue alcançar (502 na
+ * saída; ver docs/nbn23-api-em-baixo.md). Lê o retrato/agenda que o relay dos
+ * GitHub Actions publica em Netlify Blobs (store `ao-vivo`, chave `snapshot`)
+ * e, quando não há retrato/agenda, usa a agenda de `data/farense.json`.
  *
- * Variáveis de ambiente: SWISH_EMAIL / SWISH_PASSWORD (como o live.mjs),
- * GITHUB_DISPATCH_TOKEN (token restrito a este repositório, só Actions: write)
- * e, opcionalmente, GITHUB_REPO (por omissão DrNOFX97/basket-farense).
+ * Dispara:
+ *   - `ao-vivo.yml` quando há um jogo a começar ou a decorrer e o relay não
+ *     está vivo (`em` do retrato fresco);
+ *   - `atualizar-dados.yml` quando um jogo passa a CLOSED (e 45 min depois),
+ *     ou de 15 em 15 min quando não há agenda fresca (reserva FPB).
+ *
+ * Variáveis de ambiente: GITHUB_DISPATCH_TOKEN (token restrito a este
+ * repositório, só Actions: write) e, opcionalmente, GITHUB_REPO (por omissão
+ * DrNOFX97/basket-farense).
  */
 import { getStore } from '@netlify/blobs';
-import { carregarAgenda } from './live.mjs';
+import dados from '../../data/farense.json' with { type: 'json' };
+import { lerBlob } from '../lib/blobs.mjs';
 
 const JANELA_RECENTE = 6 * 3600 * 1000; // jogo acabado há menos disto conta como "acabou agora"
 const ATRASO_EXTRA = 45 * 60 * 1000;
 const DEBOUNCE = 4 * 60 * 1000; // no máximo um disparo por este intervalo
-const INTERVALO_SEM_AGENDA = 15 * 60 * 1000; // com a API em baixo, dispara a reserva FPB a este ritmo
+const INTERVALO_SEM_AGENDA = 15 * 60 * 1000; // sem agenda, reserva FPB a este ritmo
+const RELAY_VIVO = 90 * 1000; // retrato mais recente que isto = relay a correr
+const RELAY_ANTES = 25 * 60 * 1000; // acorda o relay antes do início (o relay abre a janela aos 30 min)
+const RELAY_DEPOIS = 4 * 3600 * 1000; // jogo que devia ter começado há menos disto
+const RELAY_DEBOUNCE = 2 * 60 * 1000; // não repetir o disparo do relay a cada tick
+const AGENDA_VELHA = 3 * 60 * 1000; // agenda que o relay não consegue refrescar
 
 /**
  * Lógica pura. `prev` é o estado guardado, `jogos` a agenda actual
@@ -62,8 +73,44 @@ export function decidir(prev, jogos, agora) {
   };
 }
 
-async function dispararWorkflow(token, repo) {
-  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/atualizar-dados.yml/dispatches`, {
+/**
+ * Há jogo que justifique acordar o relay? `jogos` em [{ estado, inicio }].
+ * Jogos fechados não contam; LIVE conta sempre; por começar conta dentro de
+ * RELAY_ANTES (ou já passado da hora há menos de 4 h, à espera que arranque).
+ */
+export function precisaRelay(jogos, agora) {
+  return (jogos || []).some(({ estado, inicio }) => {
+    if (estado === 'LIVE') return true;
+    if (estado === 'CLOSED' || estado === 'FINISHED') return false;
+    return Number.isFinite(inicio)
+      && inicio - agora < RELAY_ANTES
+      && agora - inicio < RELAY_DEPOIS;
+  });
+}
+
+// Agenda de recurso quando ainda não há retrato em Blobs (ou veio sem agenda).
+function agendaEstatica() {
+  const out = [];
+  const vistos = new Set();
+  for (const ep of dados.epocas || []) {
+    for (const t of ep.equipas || []) {
+      for (const j of t.jogos || []) {
+        const fid = String(j.fid);
+        if (vistos.has(fid)) continue;
+        vistos.add(fid);
+        out.push({ fid, estado: j.estado, inicio: Date.parse(j.data) });
+      }
+    }
+  }
+  return out;
+}
+
+const AGENDA_ESTATICA = agendaEstatica();
+
+async function dispararWorkflow(token, repo, ficheiro, inputs) {
+  const corpo = { ref: 'main' };
+  if (inputs) corpo.inputs = inputs;
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${ficheiro}/dispatches`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -71,7 +118,7 @@ async function dispararWorkflow(token, repo) {
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'farense-basket-vigia',
     },
-    body: JSON.stringify({ ref: 'main', inputs: { publicar: 'se-mudou' } }),
+    body: JSON.stringify(corpo),
     signal: AbortSignal.timeout(10000),
   });
   if (r.status !== 204) throw new Error(`GitHub ${r.status}: ${(await r.text()).slice(0, 120)}`);
@@ -85,51 +132,72 @@ export default async () => {
   }
   const repo = process.env.GITHUB_REPO || 'DrNOFX97/basket-farense';
   const loja = getStore('vigia');
-
-  const mapa = await carregarAgenda(true);
-  if (!mapa || !mapa.size) {
-    // Agenda vazia = falha da plataforma, não "nenhum jogo": não mexe nos
-    // estados dos jogos. Mas sem agenda o vigia fica cego e os jogos que
-    // acabam nunca disparam a actualização; dispara então o workflow a cada
-    // INTERVALO_SEM_AGENDA para a reserva FPB (resultados e parciais) correr.
-    const prev0 = (await loja.get('estado', { type: 'json' }).catch(() => null)) || {};
-    const agora0 = Date.now();
-    if (agora0 - (prev0.ultimoDisparo || 0) >= INTERVALO_SEM_AGENDA) {
-      try {
-        await dispararWorkflow(token, repo);
-        await loja.setJSON('estado', { ...prev0, ultimoDisparo: agora0 });
-        console.log('vigia: agenda vazia, workflow disparado para a reserva FPB');
-        return new Response('agenda vazia, disparado', { status: 200 });
-      } catch (e) {
-        console.log(`vigia: agenda vazia e o disparo falhou: ${e.message}`);
-      }
-    }
-    console.log('vigia: agenda vazia, a tentar no próximo tick');
-    return new Response('agenda vazia', { status: 200 });
-  }
-
-  const jogos = [...mapa].map(([fid, { m }]) => ({
-    fid,
-    estado: (m.timeStatus || {}).status,
-    inicio: Date.parse(m.date),
-  }));
   const agora = Date.now();
   const prev = (await loja.get('estado', { type: 'json' }).catch(() => null)) || {};
-  const r = decidir(prev, jogos, agora);
+  const novo = { ...prev };
 
-  if (r.disparar) {
+  let snap = null;
+  try {
+    snap = await lerBlob('snapshot');
+  } catch (e) {
+    console.log(`vigia: falha a ler o retrato: ${e.message || e}`);
+  }
+
+  const emRelay = Number(snap && snap.em);
+  const relayVivo = Number.isFinite(emRelay) && Math.abs(agora - emRelay) < RELAY_VIVO;
+  const agendaSnap = snap && Array.isArray(snap.agenda)
+    ? snap.agenda.filter((j) => j && j.fid != null)
+    : [];
+  const temAgenda = agendaSnap.length > 0;
+  const agendaRelay = temAgenda ? agendaSnap : AGENDA_ESTATICA;
+
+  // Relay: garantir a recolha quando há jogo a começar ou a decorrer.
+  if (precisaRelay(agendaRelay, agora) && !relayVivo
+      && agora - (Number(prev.ultimoRelay) || 0) >= RELAY_DEBOUNCE) {
     try {
-      await dispararWorkflow(token, repo);
-      r.estado.porDisparar = false;
-      r.estado.ultimoDisparo = agora;
-      console.log(`vigia: workflow disparado (${r.motivos.join(', ') || 'pendente'})`);
+      await dispararWorkflow(token, repo, 'ao-vivo.yml');
+      novo.ultimoRelay = agora;
+      console.log('vigia: relay ao vivo disparado');
     } catch (e) {
-      r.estado.porDisparar = true; // repete no próximo tick
-      console.log(`vigia: falhou o disparo: ${e.message}`);
+      novo.ultimoRelay = agora; // também limita as tentativas
+      console.log(`vigia: falhou o disparo do relay: ${e.message}`);
     }
   }
 
-  await loja.setJSON('estado', r.estado);
+  // Dados: com agenda, transições para CLOSED e verificação tardia; sem agenda
+  // fresca (API em baixo), a reserva FPB corre de 15 em 15 min.
+  const agendaEm = Number(snap && snap.agendaEm);
+  const agendaVelha = Number.isFinite(agendaEm) && agora - agendaEm > AGENDA_VELHA;
+  const semAgenda = !temAgenda || (relayVivo && agendaVelha);
+
+  if (semAgenda) {
+    if (agora - (Number(prev.ultimoFallback) || 0) >= INTERVALO_SEM_AGENDA) {
+      try {
+        await dispararWorkflow(token, repo, 'atualizar-dados.yml', { publicar: 'se-mudou' });
+        novo.ultimoFallback = agora;
+        console.log('vigia: sem agenda fresca, atualizar-dados disparado');
+      } catch (e) {
+        novo.ultimoFallback = agora;
+        console.log(`vigia: falhou o disparo da reserva: ${e.message}`);
+      }
+    }
+  } else {
+    const r = decidir(prev, agendaSnap, agora);
+    Object.assign(novo, r.estado);
+    if (r.disparar) {
+      try {
+        await dispararWorkflow(token, repo, 'atualizar-dados.yml', { publicar: 'se-mudou' });
+        novo.porDisparar = false;
+        novo.ultimoDisparo = agora;
+        console.log(`vigia: workflow disparado (${r.motivos.join(', ') || 'pendente'})`);
+      } catch (e) {
+        novo.porDisparar = true; // repete no próximo tick
+        console.log(`vigia: falhou o disparo: ${e.message}`);
+      }
+    }
+  }
+
+  await loja.setJSON('estado', novo);
   return new Response('ok', { status: 200 });
 };
 

@@ -153,11 +153,18 @@ app/
     views/            resumo, jogos, jogo, classificacao, plantel, aovivo
 scripts/check-views.mjs   teste de fumo das vistas contra o JSON real
 scripts/build-static.mjs  copia app/ + data/ para dist/ e gera a lista de equipas
+scripts/relay.mjs         polling ao vivo nos GitHub Actions → Netlify Blobs
 scripts/check-live.mjs    testa a função ao vivo sem passar pelo Netlify
+scripts/check-vigia.mjs   testa a lógica do vigia (disparos de dados e relay)
 netlify.toml              build, redirect /api/live → função, cabeçalhos
 netlify/
-  functions/live.mjs      ao vivo no Netlify (equivalente do live.py)
+  functions/live.mjs      /api/live: lê o retrato do relay em Blobs (v2)
+  functions/vigia.mjs     agendada (1 min): acorda o relay e os dados
+  lib/blobs.mjs           cliente do store `ao-vivo` (leitura forte)
   lib/equipas.mjs         gerado no build a partir de data/farense.json
+.github/workflows/
+  atualizar-dados.yml     gera dados, commit e deploy (10 min)
+  ao-vivo.yml             relay do estado ao vivo (workflow_dispatch)
 ```
 
 ---
@@ -267,20 +274,26 @@ O Netlify serve ficheiros estáticos: o build copia `app/` e
 
 ```bash
 node scripts/build-static.mjs     # gera dist/ e netlify/lib/equipas.mjs
-netlify deploy --prod --build     # build + deploy
+netlify deploy --prod --build --skip-functions-cache   # build + deploy (sem cache de funções)
 ```
 
-O "Ao vivo" no site publicado é uma função Netlify
-(`netlify/functions/live.mjs`), o equivalente do `live.py` para um ambiente sem
-estado duradouro. Precisa de duas variáveis de ambiente no projecto Netlify:
+O "Ao vivo" no site publicado é servido pela função Netlify
+(`netlify/functions/live.mjs`, Functions v2), mas **não consulta a API NBN23 a
+partir do Netlify**: a saída do Netlify está bloqueada pela NBN23 (502; ver
+`docs/nbn23-api-em-baixo.md`). Quem faz o polling é o relay
+`scripts/relay.mjs` no GitHub Actions (`.github/workflows/ao-vivo.yml`),
+acordado pela função agendada `netlify/functions/vigia.mjs` quando há jogo a
+começar ou a decorrer. O relay publica o retrato em Netlify Blobs (store
+`ao-vivo`, chave `snapshot`) e o `/api/live` lê-o com consistência forte.
 
-| Variável | Valor |
+| Onde | Segredos / variáveis |
 | --- | --- |
-| `SWISH_EMAIL` | conta descartável usada para autenticar na API |
-| `SWISH_PASSWORD` | password dessa conta |
+| GitHub Actions | `SWISH_EMAIL`, `SWISH_PASSWORD`, `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID` |
+| Netlify (função `vigia`) | `GITHUB_DISPATCH_TOKEN` (fine-grained, só este repo, Actions: write) |
 
-Sem elas, `/api/live` responde com um `erro` e a vista diz que o ao vivo não
-está configurado; o resto do site funciona na mesma.
+Sem Blobs (teste local ou `serve.py`), a função cai para o pedido directo à API
+e usa `SWISH_EMAIL`/`SWISH_PASSWORD` do ambiente. O `--skip-functions-cache` é
+obrigatório no deploy para não reutilizar bundles antigos das funções.
 
 Para o site passar a actualizar sozinho a cada push, liga o repositório em
 **Netlify → Site configuration → Build & deploy → Link repository**. O

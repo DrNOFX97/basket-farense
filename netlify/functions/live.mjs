@@ -17,6 +17,7 @@
 import https from 'node:https';
 
 import EQUIPAS from '../lib/equipas.mjs';
+import { lojaAoVivo, lerBlob } from '../lib/blobs.mjs';
 
 const FIREBASE_KEY = 'AIzaSyDfES1qET23MQ0Y5_cgbDYbeQ168xVcpiA';
 const AUTH_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_KEY}`;
@@ -193,11 +194,33 @@ async function gql(query, variables, tentativa = 0) {
 // ------------------------------------------------------------------- agenda --
 // Há jogo que começa já ou que devia estar a decorrer? Então a agenda refresca
 // depressa para apanhar a mudança para LIVE.
-function emJanela(m, agora) {
+export function emJanela(m, agora) {
   const quando = Date.parse(m && m.date);
   const ts = (m && m.timeStatus) || {};
   return !Number.isNaN(quando) && ts.status !== 'FINISHED'
     && quando - agora < JANELA_ANTES && agora - quando < JANELA_DEPOIS;
+}
+
+// O relay dos GitHub Actions usa isto para decidir se continua a recolher:
+// jogo a decorrer ou a comecar dentro da janela. Jogos ja fechados nao o
+// mantem vivo (o script ainda fica alguns minutos para publicar `terminados`).
+export function haJogoParaAcompanhar(mapa, agora = Date.now()) {
+  if (!mapa || !mapa.size) return false;
+  for (const { m } of mapa.values()) {
+    const ts = (m && m.timeStatus) || {};
+    if (ts.status === 'LIVE') return true;
+    if (ts.status === 'CLOSED' || ts.status === 'FINISHED') continue;
+    const quando = Date.parse(m && m.date);
+    if (Number.isNaN(quando)) continue;
+    if (quando - agora < JANELA_ANTES && agora - quando < JANELA_DEPOIS) return true;
+  }
+  return false;
+}
+
+// Ultima agenda obtida da API e quando foi obtida (ms). O relay publica-a no
+// retrato para o vigia saber o estado dos jogos e decidir quando acordar.
+export function estadoAgenda() {
+  return { mapa: agenda.mapa, em: agenda.em };
 }
 
 function haJogoNaJanela() {
@@ -229,7 +252,8 @@ export async function carregarAgenda(forcar = false) {
           teamFid: t.teamFid,
         });
         return { t, jogos: (d && d.data && d.data.teamMatch) || [] };
-      } catch {
+      } catch (e) {
+        console.log(`agenda: ${t.id} falhou: ${e.message}`);
         return { t, jogos: [] };
       }
     }));
@@ -459,7 +483,24 @@ function resposta(corpo) {
   };
 }
 
-export const handler = async () => {
+function respostaWeb(corpo) {
+  return new Response(JSON.stringify(corpo), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function paraWeb(r) {
+  return new Response(r.body, { status: r.statusCode || 200, headers: r.headers });
+}
+
+// Consulta directa a API (equivalente ao live.py). No Netlify nao funciona:
+// o gateway responde 502 a saida do Netlify; quem a chama e o relay dos
+// GitHub Actions (scripts/relay.mjs) e o teste local scripts/check-live.mjs.
+export const handlerDireto = async () => {
   try {
     const ttl = instantaneo && instantaneo.jogos.length ? TTL_VIVO : TTL_IDLE;
 
@@ -487,4 +528,46 @@ export const handler = async () => {
       erro: e.message || String(e),
     });
   }
+};
+
+// No Netlify serve o ultimo retrato publicado pelo relay em Netlify Blobs
+// (store `ao-vivo`, chave `snapshot`). O retrato traz `em` (ms do relay) para
+// se saber se ainda ha recolha a correr. Sem Blobs (teste local), consulta a
+// API directamente.
+//
+// Tem de ser export default (Functions v2): as funcoes v1/Lambda-compat
+// (export `handler`, como a api.mjs) nao recebem NETLIFY_BLOBS_CONTEXT, por
+// isso o getStore() falha ou fica sem `uncachedEdgeURL` para leitura forte.
+const TTL_SNAPSHOT = 2 * 60 * 1000;
+const TTL_SNAPSHOT_VIVO = 15 * 60 * 1000;
+
+export default async () => {
+  let snap = null;
+  try {
+    snap = await lerBlob('snapshot');
+  } catch (e) {
+    console.log(`live: falha a ler o snapshot: ${e.message || e}`);
+  }
+
+  if (snap && typeof snap === 'object') {
+    const em = Number(snap.em);
+    const idade = Number.isFinite(em) ? Math.abs(Date.now() - em) : Infinity;
+    const corpo = {
+      atualizado: snap.atualizado ?? null,
+      jogos: Array.isArray(snap.jogos) ? snap.jogos : [],
+      terminados: Array.isArray(snap.terminados) ? snap.terminados : [],
+      erro: snap.erro ?? null,
+    };
+    if (idade < TTL_SNAPSHOT) return respostaWeb(corpo);
+    // Relay parado a meio de um jogo: mostra o ultimo estado conhecido com aviso
+    // durante uns minutos, em vez de fazer o jogo desaparecer logo.
+    if (corpo.jogos.length && idade < TTL_SNAPSHOT_VIVO) {
+      return respostaWeb({ ...corpo, erro: corpo.erro || 'recolha em direto atrasada' });
+    }
+  } else if (!lojaAoVivo()) {
+    return paraWeb(await handlerDireto());
+  }
+
+  // Sem recolha recente: fora de jogos o relay nao esta a correr.
+  return respostaWeb({ atualizado: agoraTexto(), jogos: [], terminados: [], erro: null });
 };

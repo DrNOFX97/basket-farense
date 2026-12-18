@@ -1,0 +1,45 @@
+# Relay do estado ao vivo (netlify/functions/live.mjs).
+#
+# O Netlify nao consegue chegar a API NBN23 (502 na saida do Netlify; ver
+# docs/nbn23-api-em-baixo.md). Quem faz o polling e este workflow, disparado
+# pelo vigia do Netlify (netlify/functions/vigia.mjs) quando ha um jogo a
+# comecar ou a decorrer. Publica o retrato em Netlify Blobs (store `ao-vivo`),
+# que o /api/live le.
+#
+# Segredos: SWISH_EMAIL, SWISH_PASSWORD, NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID.
+name: Ao vivo (relay)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ao-vivo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Gerar lista de equipas
+        run: node scripts/build-static.mjs
+
+      - name: Recolher estado ao vivo
+        env:
+          SWISH_EMAIL: ${{ secrets.SWISH_EMAIL }}
+          SWISH_PASSWORD: ${{ secrets.SWISH_PASSWORD }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: node scripts/relay.mjs

@@ -2,7 +2,8 @@
 
 Runbook para distinguir uma falha da NBN23 de um problema nosso, e para manter o
 site a funcionar enquanto durar. Escrito depois da indisponibilidade de
-12–13/12/2026, quando o 502 afinal era nosso.
+12–13/12/2026, quando o 502 afinal era nosso, e actualizado em 18/12/2026 com o
+bloqueio da saída do Netlify.
 
 ## O essencial
 
@@ -22,6 +23,11 @@ em `netlify/functions/live.mjs` (`AGENTE`, `pedirGraphql`). **Não voltar a pôr
 `(uid=…)` no User-Agent nem a usar `fetch` para o GraphQL** — o `fetch` do Node
 não deixa fixar a versão máxima de TLS e volta a dar 502.
 
+**Isto não chega a partir do Netlify (18/12/2026).** O gateway aceita estes
+pedidos do PC e dos runners do GitHub Actions, mas recusa todos os pedidos
+feitos a partir das funções e Edge Functions do Netlify (502 mesmo com TLS 1.2
+e UA curto). Ver a secção [18/12/2026: saída do Netlify bloqueada](#18122026-saída-do-netlify-bloqueada-relay).
+
 ## Teste rápido (o que decide)
 
 O teste definitivo é o próprio cliente:
@@ -33,6 +39,13 @@ python -c "import sys; sys.path.insert(0, '.'); import swish_client as sc; s=sc.
 - **200** → a API está acessível. Se o site não tem dados, o problema é outro
   (cache, workflow, deploy).
 - **502** → continuar para a secção seguinte.
+
+Para separar TLS/User-Agent/token de uma vez (matriz intercalada, não imprime o
+token):
+
+```bash
+python scripts/diagnostico_swish.py
+```
 
 Um `curl` sem token **não serve**: devolve 401 mesmo quando os nossos pedidos
 autenticados estão a ser recusados. O 401 só diz que o gateway aceitou a
@@ -99,6 +112,78 @@ doentes não se comporta assim.
   `https://internal.nbn23.app/graphql` no browser do telemóvel, ou pôr o
   telemóvel em modo de avião e reabrir a app.
 
+## 18/12/2026: saída do Netlify bloqueada (relay)
+
+Na tarde de 18/12 o site voltou a mostrar 502 no `/api/live`, mas a API estava
+de pé: o workflow `Atualizar dados` corria com sucesso nos runners do GitHub
+Actions (dados frescos `fonte: API NBN23 (Swish)`) e o PC chegava-lhe com TLS
+1.2 + UA curto. Os logs da função `live` mostravam
+`agenda: <equipa> falhou: GraphQL 502: <!doctype html>…<title>502</title>`.
+
+O que se provou com funções temporárias (já apagadas):
+
+- Funções do Netlify (`us-east-2`) saem pelos IPs `3.145.72.137` e
+  `18.188.119.118`; **todos** os pedidos a `internal.nbn23.app` davam 502, em
+  TLS 1.2 e 1.3, com UA curto ou completo, mesmo `GET /` e `GET /graphql` sem
+  token (no PC, no mesmo instante, os mesmos pedidos davam 401/200).
+- Edge Functions do Netlify também davam 502 (pedido intercalado a partir de
+  Lisboa, com e sem token).
+- Não há host alternativo da API no APK; a região do site está fixa em
+  `us-east-2`.
+
+Conclusão: **a NBN23 bloqueia a saída do Netlify**, não é o pedido nem a API em
+baixo. Não se resolve do lado do cliente (mudar headers, versão do APK, `fetch`,
+TLS ou região). Por isso o polling ao vivo saiu do Netlify:
+
+1. **`scripts/relay.mjs`** (workflow `.github/workflows/ao-vivo.yml`, runner do
+   GitHub Actions) usa a lógica directa do `netlify/functions/live.mjs`
+   (`handlerDireto`, `estadoAgenda`, `haJogoParaAcompanhar`) e faz polling à
+   API a cada 4 s com jogo ao vivo / 25 s em espera. Publica em **Netlify
+   Blobs** (store `ao-vivo`, chave `snapshot`) o mesmo retrato que o
+   `/api/live` devolve (`atualizado`, `jogos`, `terminados`, `erro`), mais a
+   `agenda` para o vigia e `em` (ms do relay) como batimento. O job fica vivo
+   enquanto houver jogo na janela (30 min antes até 4 h depois; LIVE sempre) e
+   mais 15 min após o último fechado, para `terminados` chegar ao site; pára
+   antes das 6 h do GitHub. Se a API falhar a meio, continua a tentar enquanto
+   a agenda estática de `data/farense.json` disser que há jogo na janela.
+2. **`netlify/functions/live.mjs`** já não chama a NBN23 em produção: é
+   `export default` (**Functions v2**). As funções v1/Lambda-compat (export
+   `handler`, como a `api.mjs`) não recebem `NETLIFY_BLOBS_CONTEXT`, por isso o
+   `getStore` falhava e a função caía para `handlerDireto` (outra vez
+   `agenda vazia`). Lê o `snapshot` do Blobs com consistência forte (o contexto
+   v2 traz `uncachedEdgeURL`; sem isso cai para leitura eventual, e sem Blobs,
+   como no `serve.py`/teste local, cai para `handlerDireto`). Se o relay parar a
+   meio de um jogo, mostra o último retrato com aviso até 15 min; fora disso
+   devolve vazio sem erro.
+3. **`netlify/functions/vigia.mjs`** deixou de consultar a API: lê o mesmo
+   `snapshot`/agenda (ou a agenda estática de `data/farense.json` se ainda não
+   houver retrato). Dispara `ao-vivo.yml` (via `workflow_dispatch`) quando há
+   jogo a 25 min ou a decorrer e o batimento `em` está velho (> 90 s), com
+   debounce; e `atualizar-dados.yml` como antes quando um jogo passa a
+   `CLOSED`, 45 min depois, ou de 15 em 15 min quando não há agenda fresca
+   (reserva FPB).
+4. **Deploy:** usar sempre `--skip-functions-cache`; o workflow
+   `atualizar-dados.yml` passou a incluí-lo. Sem isso o deploy pode reutilizar
+   um bundle antigo das funções (o que já tinha acontecido em 13/12).
+
+Segredos/ambiente: o workflow `ao-vivo.yml` usa os segredos do repositório
+`SWISH_EMAIL`, `SWISH_PASSWORD`, `NETLIFY_AUTH_TOKEN` e `NETLIFY_SITE_ID`; o
+Netlify continua a precisar de `GITHUB_DISPATCH_TOKEN` (fine-grained, este
+repositório, Actions: write) para o vigia. O relay escreve/lê Blobs pela API do
+Netlify, que funciona a partir dos runners.
+
+Para testar sem esperar por um jogo:
+
+```bash
+node scripts/relay.mjs --uma-vez     # publica um retrato e sai (precisa das 4 variáveis)
+gh workflow run ao-vivo.yml          # exercita o workflow; sai logo se não houver jogo na janela
+curl -s https://basket-farense.netlify.app/api/live   # deve ter erro: null
+```
+
+Se `/api/live` voltar a dizer `agenda vazia` em produção, confirmar primeiro o
+último run de `Ao vivo (relay)` e se o Blob `ao-vivo/snapshot` tem `em`
+recente — o 502 já não vem da função do Netlify.
+
 ## Enquanto durar (falha real da NBN23)
 
 O workflow (`atualizar-dados.yml`, de 10 em 10 minutos) já trata disto:
@@ -117,7 +202,8 @@ python fpb_fallback.py            # jogos passados ainda não fechados
 python fpb_fallback.py --todos    # tenta todos os não fechados
 ```
 
-Publicar depois de mudar dados:
+Publicar depois de mudar dados (o `--skip-functions-cache` é obrigatório para
+não reutilizar bundles antigos das funções; o workflow já o usa):
 
 ```bash
 netlify deploy --prod --build --skip-functions-cache
@@ -157,3 +243,21 @@ o estado antigo.
 - 01:05: `build_data.py --sem-cache` reconstrói tudo; os seis jogos de 12/12
   voltam da API com parciais, jogadores e acções.
 - 01:08: deploy em produção; `/api/live` responde 200 sem erro.
+
+## Registo (18/12/2026)
+
+- ~17:05: workflow `Atualizar dados` publica dados frescos da API NBN23
+  (runners chegam à API); o `/api/live` em produção continua com
+  `erro: "agenda vazia"` e logs `GraphQL 502` em todas as equipas.
+- Diagnóstico local: TLS 1.2 + UA curto continua a dar 200; combinações com TLS
+  1.3 ou `(uid=…)` dão 502. Funções/Edge temporárias no Netlify dão 502 mesmo
+  sem token; o mesmo pedido no PC dá 401/200. Isolado o bloqueio da saída do
+  Netlify.
+- Implementado o relay em GitHub Actions + Netlify Blobs (`ao-vivo/snapshot`),
+  o `live.mjs` a ler o retrato e o `vigia.mjs` a acordar o relay; deploy com
+  `--skip-functions-cache`.
+- O primeiro deploy ainda deu `agenda vazia`: a `live.mjs` era v1 (export
+  `handler`) e não recebia o contexto de Blobs, logo caía no pedido directo à
+  API (502). Passou a export default (Functions v2, com `uncachedEdgeURL` para
+  leitura forte) e o `/api/live` em produção passou a devolver `erro: null` com
+  o retrato do relay.

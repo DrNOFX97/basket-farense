@@ -98,7 +98,15 @@ jobs:
           git config user.email "github-actions@users.noreply.github.com"
           git add data/farense.json data/adversarios.json
           git commit -m "chore(dados): atualização automática"
-          git push
+          # Outro commit pode ter entrado em main durante a execução: integrar
+          # antes de empurrar. Num conflito nos dados fica a cópia remota
+          # (em rebase, "ours" é o remoto); a próxima execução volta a recolher.
+          for i in 1 2 3; do
+            git pull --rebase -X ours && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep 5
+          done
+          exit 1
 
       # Disparo manual publica sempre (código novo sem dados novos), salvo
       # publicar=se-mudou (o vigia do Netlify); o agendado só publica quando os
@@ -110,4 +118,4 @@ jobs:
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
           npm ci
-          npx --yes netlify-cli@latest deploy --prod --build
+          npx --yes netlify-cli@latest deploy --prod --build --skip-functions-cache

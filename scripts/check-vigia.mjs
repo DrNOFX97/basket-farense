@@ -1,5 +1,5 @@
 // Teste da lógica do vigia (netlify/functions/vigia.mjs): node scripts/check-vigia.mjs
-import { decidir } from '../netlify/functions/vigia.mjs';
+import { decidir, precisaRelay } from '../netlify/functions/vigia.mjs';
 
 let falhas = 0;
 const ok = (c, msg) => { console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${msg}`); if (!c) falhas++; };
@@ -45,6 +45,15 @@ ok(r.estado.estados[1] === 'CLOSED' && !r.disparar, 'agenda incompleta conserva 
 // 9. NOT_STARTED → LIVE não dispara.
 r = decidir({ estados: { 1: 'NOT_STARTED' } }, jogo('LIVE'), t0);
 ok(!r.disparar, 'início de jogo não dispara');
+
+// 10. Acordar o relay: LIVE conta sempre; por começar só dentro da janela.
+ok(precisaRelay([{ estado: 'LIVE', inicio: t0 - 5 * H }], t0), 'relay: jogo LIVE acorda');
+ok(precisaRelay([{ estado: 'NOT_STARTED', inicio: t0 + 20 * M }], t0), 'relay: jogo a 20 min acorda');
+ok(!precisaRelay([{ estado: 'NOT_STARTED', inicio: t0 + 60 * M }], t0), 'relay: jogo a 60 min não acorda');
+ok(precisaRelay([{ estado: 'NOT_STARTED', inicio: t0 - 2 * H }], t0), 'relay: jogo atrasado há 2 h acorda');
+ok(!precisaRelay([{ estado: 'NOT_STARTED', inicio: t0 - 5 * H }], t0), 'relay: jogo atrasado há 5 h não acorda');
+ok(!precisaRelay([{ estado: 'CLOSED', inicio: t0 - 1 * H }], t0), 'relay: jogo fechado não acorda');
+ok(!precisaRelay([], t0), 'relay: agenda vazia não acorda');
 
 console.log(falhas ? `\n${falhas} falha(s)` : '\ntudo ok');
 process.exit(falhas ? 1 : 0);
