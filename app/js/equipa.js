@@ -34,13 +34,21 @@ function marcadores(jogos, fid) {
   return [...m.values()].filter((x) => x.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, 3);
 }
 
+// Lances livres da época: "LL 17/24 · 71%". Ficheiros antigos não têm os
+// campos (nada a mostrar); sem tentativas mostra só "LL 0/0".
+function lancesLivres(p) {
+  if (p.lla == null) return '';
+  const pc = F.pct(p.llc, p.lla);
+  return `<span class="eq-ll">LL ${p.llc}/${p.lla}${pc != null ? ` · <b>${pc}%</b>` : ''}</span>`;
+}
+
 // Melhores marcadores da época de uma equipa adversária (data/adversarios.json).
 export function marcadoresEpocaHTML(lista) {
   if (!lista || !lista.length) return '';
   return `<h3 class="jc-h">Melhores marcadores da época</h3>
     <ul class="jc-jogos eq-marc">${lista.map((p) => `<li>
       <span class="jc-adv">${p.num ? `<b>#${esc(p.num)}</b> ` : ''}${esc(p.nome || 'Jogador')}</span>
-      <span class="jc-n"><b>${F.num(p.ppg, 1)}</b> por jogo · ${p.pts} pts · ${p.j} ${p.j === 1 ? 'jogo' : 'jogos'}</span>
+      <span class="jc-n"><b>${F.num(p.ppg, 1)}</b> por jogo · ${p.pts} pts · ${p.j} ${p.j === 1 ? 'jogo' : 'jogos'}${lancesLivres(p)}</span>
     </li>`).join('')}</ul>`;
 }
 

@@ -4,7 +4,8 @@
 Fica num ficheiro a parte (e nao em farense.json) para a app so o pedir quando
 alguem abre o cartao de uma equipa na classificacao. So cobre a epoca mais
 recente. Para cada equipa da classificacao de cada escalao (menos a nossa):
-  - groupStatsByTeamPlayers: jogos, pontos, minutos e faltas por jogador;
+  - groupStatsByTeamPlayers: jogos, pontos, minutos, faltas e lances livres
+    (convertidos e falhados) por jogador;
   - player: nome e numero (so dos que entram no top; guardados no proprio
     ficheiro, por isso um jogador so e pedido uma vez).
 
@@ -28,7 +29,7 @@ TOP = 5
 
 Q_JOGADORES = """query G($projectKey: String!, $competitionFid: String!, $groupFid: String!, $teamFid: String!) {
   groupStatsByTeamPlayers(projectKey: $projectKey, competitionFid: $competitionFid, groupFid: $groupFid, teamFid: $teamFid) {
-    playerFid games points pointsAVG timePlayedAVG fouls } }"""
+    playerFid games points pointsAVG timePlayedAVG fouls freeThrowsMade freeThrowsFailed } }"""
 Q_JOGADOR = """query P($projectKey: String!, $competitionFid: String!, $teamFid: String!, $fid: String!) {
   player(projectKey: $projectKey, competitionFid: $competitionFid, teamFid: $teamFid, fid: $fid) {
     fid name lastName number } }"""
@@ -74,7 +75,8 @@ def main():
             adv = str(l['fid'])
             if adv == str(tf):
                 continue
-            r = b.gql(f'advjog_{adv}_{cf}', Q_JOGADORES,
+            # Chave com 'll': as respostas antigas em cache nao tinham os lances livres.
+            r = b.gql(f'advjogll_{adv}_{cf}', Q_JOGADORES,
                       {'projectKey': pk, 'competitionFid': cf, 'groupFid': gfid, 'teamFid': adv})
             chamadas += 1
             stats = [s for s in ((r.get('data') or {}).get('groupStatsByTeamPlayers') or [])
@@ -94,7 +96,10 @@ def main():
                 top.append({
                     'fid': fid, 'nome': nome, 'num': num, 'j': s.get('games'),
                     'pts': s['points'], 'ppg': round(s.get('pointsAVG') or 0, 1),
-                    'min': round(s.get('timePlayedAVG') or 0), 'ft': s.get('fouls')})
+                    'min': round(s.get('timePlayedAVG') or 0), 'ft': s.get('fouls'),
+                # Lances livres convertidos e tentados (a API da os falhados).
+                'llc': s.get('freeThrowsMade') or 0,
+                'lla': (s.get('freeThrowsMade') or 0) + (s.get('freeThrowsFailed') or 0)})
             por_equipa[adv] = top
             equipas += 1
         saida[t['id']] = por_equipa

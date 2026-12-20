@@ -1428,6 +1428,7 @@ td.nome-curto { max-width: 120px; overflow: hidden; text-overflow: ellipsis; whi
 .eq-kpis .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .eq-jogos a .jc-n:last-child { display: initial; }
 .eq-marc li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 7px 8px; }
+.eq-marc .eq-ll { display: block; font-size: 12px; color: var(--tx-2); }
 body.sem-scroll { overflow: hidden; }
 
 .jcard-painel { max-height: 92vh; }
